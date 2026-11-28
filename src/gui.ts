@@ -365,6 +365,8 @@ function renderPage(boot: GuiBootState): string {
     .result.not_posted, .result.held { border-color: var(--line); }
     .mark-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
     .mark-row input { flex: 1 1 14rem; }
+    .card-mark { margin-top: 0.75rem; }
+    .card-mark[hidden] { display: none; }
     .publish-status[data-kind="filling"] { border-color: var(--red); color: var(--red); }
     .drafts-layout { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: clamp(1rem, 2vw, 1.5rem); align-items: start; margin-top: clamp(1rem, 2vw, 1.5rem); }
     .drafts-filters { display: grid; gap: 1rem; position: sticky; top: 5.6rem; }
