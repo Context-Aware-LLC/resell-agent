@@ -1,5 +1,9 @@
 # resell-agent
 
+> Forked from [wuisabel-gif/resell-agent](https://github.com/wuisabel-gif/resell-agent)
+> by Isabel Wu, who wrote the original tool. This fork adds eBay publishing from local
+> photos, batch listing and a drafts view; see the commit history from 2026-11-25 on.
+
 A resale agent for the pieces worth selling well. Point it at photographs of a
 garment or accessory, it identifies the piece, prices it against the market,
 writes considered listings for eBay, Poshmark, and Depop, and can place the eBay
