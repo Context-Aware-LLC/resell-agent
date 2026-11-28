@@ -2,7 +2,9 @@
 
 > Forked from [wuisabel-gif/resell-agent](https://github.com/wuisabel-gif/resell-agent)
 > by Isabel Wu, who wrote the original tool. This fork adds eBay publishing from local
-> photos, batch listing and a drafts view; see the commit history from 2026-11-25 on.
+> photos, package weights and item specifics eBay accepts, batch listing, a filterable
+> drafts view, and Depop copy that fits Depop's box; see the commit history from
+> 2026-11-25 on.
 
 A resale agent for the pieces worth selling well. Point it at photographs of a
 garment or accessory, it identifies the piece, prices it against the market,
@@ -17,14 +19,16 @@ Two halves:
   comparison. Only eBay is a sanctioned API, the rest are opt-in, ToS-risky
   scrapers, off unless you set their `ENABLE_*` flag. The suggested price stays
   eBay-anchored, since that's where `post` lists.
-- **Hands** (eBay API + Depop assisted fill): publishes a real listing via the eBay
-  Sell API, and opens Depop's sell form filled in your own Chrome for you to post.
+- **Hands** (eBay API): publishes a real listing via the eBay Sell API, photos
+  uploaded from your own files.
 
 Poshmark and Depop have no public API. The tool writes you ready-to-paste listing
-blocks for both. For Depop it can also fill the sell form in a Chrome tab and wait
-while you review it and click Post yourself (see "Depop assisted fill" below).
-Poshmark assisted fill isn't built yet. The optional Poshmark *price* source above only reads asking prices
-for comparison, and carries the same risk, hence off by default.
+blocks for both, sized to each site's description limit. A Depop assisted fill
+(filled sell form, you click Post) is built, but since 2026-11-27 Depop's bot check
+refuses the browser it drives, so Depop is copy and paste for now (see "Depop
+assisted fill" below). Poshmark assisted fill isn't built. The optional Poshmark
+*price* source above only reads asking prices for comparison, and carries the same
+risk, hence off by default.
 
 ## Why
 
@@ -135,8 +139,8 @@ set `EBAY_ENV=production`.
 The app uses the Anthropic Messages API directly. A third-party gateway can be
 used if it supports `POST /v1/messages`, Anthropic message/image blocks, and the
 response shape `{ "content": [{ "text": "..." }] }`. Put the host, model and
-token in `.env`. Claude Code's `~/.claude/settings.json` is not read by this
-Node app:
+token in `.env` (without `ANTHROPIC_MODEL` the app uses `claude-sonnet-5-5`).
+Claude Code's `~/.claude/settings.json` is not read by this Node app:
 
 ```
 # .env
@@ -177,6 +181,12 @@ references. The price is shown as a **range with a suggested starting point**, n
 single number, since it's comp-derived. Send the `.md` to whoever's listing the item;
 they copy the block into their own account. Review before sharing.
 
+Descriptions fit each site's box: Depop 1,000 characters, Poshmark 1,500. Depop copy
+follows a template (a summary, up to four details, one line per flaw, a closing) that
+the code lays out; over the cap it gets one rewrite, then loses the closing, then
+details from the end. Flaws are never dropped. Each item also gets a top-level type
+(clothing, shoes, bags, accessories, jewelry, home, electronics, other).
+
 Add `--clean` to remove photo backgrounds first (via `@imgly/background-removal-node`),
 then auto-crop tight to the item (`sharp` trims the transparent margin, leaving a small
 pad). It writes a transparent `*.clean.png` next to each photo, cleaner, centered input
@@ -210,10 +220,13 @@ npm run gui
 <img src="docs/gui-demo1.gif" alt="GUI demo: upload a photo, draft the listing, review copy for eBay, Poshmark, and Depop" width="72%" />
 
 Starts a local review-and-publish dashboard on `http://127.0.0.1:3000` (the
-printed port follows `GUI_PORT`). Upload photos, enter notes, choose the
-platforms, build a draft, edit the copy, then click **Publish all**. eBay
-publishes through the API; Depop opens its sell form filled in Chrome and waits for
-you to click Post (see "Depop assisted fill"). If eBay is unchecked, the pipeline skips eBay
+printed port follows `GUI_PORT`). The top navigation switches between **New
+listing** and **Drafts**. Upload photos, enter notes, choose the platforms (only
+eBay is ticked by default), build a draft, edit the copy, then click **Publish all**.
+eBay publishes through the API; Depop would open its sell form filled in Chrome (see
+"Depop assisted fill"). Each Depop and Poshmark card counts characters against its
+cap: an over-long description still saves, but stops only that market at publish.
+Publish results show under the Publish button. If eBay is unchecked, the pipeline skips eBay
 active and sold comps and the review becomes copy/paste mode: set a manual price
 and use each listing's **Copy listing** button. The GUI binds to loopback by default. A
 `GUI_HOST` override is ignored unless `GUI_ALLOW_REMOTE=1` is explicitly set.
@@ -289,6 +302,10 @@ market is not posted twice. eBay item specifics are editable there (add, change
 or remove a name and value) and save to the draft. A Depop listing lists the
 fields the tool could not map, to fill in yourself. **Delete** removes the
 draft's folder after a confirm; deleting a draft never ends its eBay listing.
+A filter column narrows the list by platform (only where the listing is live or
+marked posted) and by item type; each box shows how many drafts it would match.
+Drafts made before item types existed are sorted by keyword from their category and
+product name.
 
 The publish endpoint accepts only a stored `draftId`. It merges the reviewable
 title, description, finite price (a positive price is required for external
@@ -366,6 +383,14 @@ still carries the full outcome).
 
 ### Depop assisted fill
 
+**Blocked since 2026-11-27.** Depop answers the tool's Chrome with a "Sorry, not
+authorized" 403 page, while the same sell page loads in an everyday Chrome, so it
+is the automated browser Depop refuses, not the network. The tool does not try to
+get past that check. The session stops at start, quotes the page it saw, and saves
+a screenshot and the page's HTML beside the draft. Until Depop's Partner API is an
+option, paste the Depop block from the draft instead. The rest of this section
+describes the fill as built.
+
 Depop has no posting API, so the tool fills the sell form and you click Post:
 
 ```
@@ -412,7 +437,8 @@ npm run post -- --draft draft.json --platforms ebay,poshmark,depop \
 ```
 
 `post` runs the same publish engine as the GUI's **Publish all**: eBay through the
-Sell API, Depop through one assisted-fill tab (Poshmark isn't built yet). Each platform's
+Sell API, Depop through one assisted-fill tab (blocked, see above; Poshmark isn't built
+yet). Each platform's
 result is saved back into `draft.json`, so re-running `post` retries only what
 failed. eBay settings are saved too, and the four eBay IDs fall back to the
 `GUI_DEFAULT_*` values in `.env`. A platform reported `unknown` may already be
@@ -482,7 +508,9 @@ logging goes to stderr. Call `node dist/cli.js <command> --json` directly (it lo
     against Google's ToS, fragile, often blocked, needs a public URL.
 - Category and item specifics are resolved at draft time via the Taxonomy API
   (`src/ebay/taxonomy.ts` + `src/brain/aspects.ts`). Best-effort: if eBay can't suggest
-  a category, the draft still builds and you pass `--category` on `post`.
+  a category, the draft still builds and you pass `--category` on `post`. Item specific
+  values snap to the category's own value lists, the condition is one the category
+  allows, and a publish stops before any eBay call when a required specific is missing.
 - All the publish routing lives in `src/publish.ts`: eBay uses the API path in
   `src/ebay/sell.ts`; Depop fills run in a session from `src/depop-fill.ts` (the form
   script, its selector map and submit detection) on the Chrome that
@@ -500,6 +528,11 @@ src/
   draft-file.ts     draft.json: stable id and SKU, photos, saved publish results, post lock, mark
   load-env.ts       loads ./.env for the CLI
   gui.ts            local dashboard: draft review + publish orchestration
+  gui-client.ts     the dashboard's browser script: views, cards, Drafts filters
+  item-type.ts      top-level item type, with a keyword fallback for older drafts
+  detect.ts         outfit detection: a box per sellable piece
+  outfit.ts         outfit runner: crop each piece, draft it, write outfit.svg
+  sheet.ts          the draft.md paste sheet
   publish.ts        publish routing: eBay API + Depop session
   depop-fill.ts     Depop sell-form script, selector map, submit detection, session
   browser-automation.ts  installed Chrome on a dedicated profile, over CDP
@@ -520,11 +553,14 @@ src/
     auth.ts         app token (per-scope), user consent, refresh
     browse.ts       active comps + sold comps (dormant, EBAY_INSIGHTS)
     taxonomy.ts     category suggestion + required aspects
+    media.ts        local photos -> eBay Media API image URLs
     sell.ts         inventory item -> offer -> publish
 ```
 
 ## Roadmap
 
+- Facebook Marketplace, starting with better support for items that aren't clothing
+- Depop through its Partner API, which would replace the blocked form fill
 - Marketplace Insights for real sold comps
 - Poshmark read-only comps via a scraper, for cross-platform pricing
 - Poshmark assisted fill on the same contract as Depop
