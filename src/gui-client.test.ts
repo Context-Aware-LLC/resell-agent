@@ -68,4 +68,20 @@ return descriptionCount;`)() as (p: string, t: string) => string;
   assert.equal(descriptionCount("depop", "x".repeat(1250)), "1,250 / 1,000 characters (over by 250; shorten before publishing)");
 }
 
+// Drafts filter: a platform matches only where the item is live; item types match the row's type.
+{
+  const rowPlatforms = lines.find((l) => l.startsWith("function rowPlatforms("))!;
+  const rowMatches = new Function(`${rowPlatforms}\n${source("function rowMatches(")}\nreturn rowMatches;`)() as (
+    row: unknown, platforms: string[], types: string[]
+  ) => boolean;
+  const draft = (state: string, itemType = "shoes") => ({ itemType, markets: [{ platform: "poshmark", state }] });
+  assert.equal(rowMatches(draft("published"), ["poshmark"], []), true, "live on Poshmark");
+  for (const state of ["none", "not_posted", "unknown", "error", "held"]) {
+    assert.equal(rowMatches(draft(state), ["poshmark"], []), false, `${state} is not live`);
+  }
+  assert.equal(rowMatches(draft("none"), [], []), true, "no picks: everything shows");
+  assert.equal(rowMatches(draft("published", "bags"), ["poshmark"], ["shoes"]), false, "groups narrow each other");
+  assert.equal(rowMatches({ markets: [] }, [], ["other"]), true, "a row without a type counts as Other");
+}
+
 console.log("gui-client ok");
