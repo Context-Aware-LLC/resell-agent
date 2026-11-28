@@ -465,6 +465,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "    else if (failed && done) setStatus('Some platforms completed, but one or more targets failed. Review each result before retrying.', 'info');",
     "    else if (failed) setStatus('No selected platform was confirmed successful. Review the errors before retrying.', 'error');",
     "    else if (kinds.every(function (kind) { return kind === 'published'; })) setStatus(wasSkipped ? 'All selected targets were already published; no duplicate retry was made.' : 'All selected platforms published successfully.', 'success');",
+    "    else if (done) setStatus('Live where it could be; the rest were not posted. Each result below says why.', 'info');",
     "    else setStatus('Nothing new was published; check each result (held, skipped or not posted).', 'info');",
     "  } catch (error) {",
     "    setStatus(String(error && error.message ? error.message : error), 'error');",

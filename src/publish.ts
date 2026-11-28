@@ -282,20 +282,28 @@ async function fillInSession(
   return recorder.finish(platform, attemptId, result, { submitSeen: result.status === "published" || result.status === "unknown" });
 }
 
+/**
+ * A check that stopped a market before anything reached it. The market is plainly not posted, so
+ * its indicator says so instead of Error (2026-11-28); the message says what to fix.
+ */
+function notSent(platform: Platform, message: string): PlatformPublishResult {
+  return { platform, status: "not_posted", message };
+}
+
 /** Depop through the runner's session; Poshmark has no fill script in this cut (D1). */
 async function browserResult(platform: BrowserMarket, listing: ListingDraft, photoPaths: string[], deps: PublishDeps): Promise<PlatformPublishResult> {
   if (platform === "poshmark") {
-    return { platform, status: "error", message: "Poshmark assisted fill isn't built yet; use Copy listing and post it by hand." };
+    return notSent(platform, "Poshmark assisted fill isn't built yet; use Copy listing and post it by hand.");
   }
   if (!deps.browserSession) {
-    return { platform, status: "error", message: `${platform} fills run in a posting session: \`resell post-batch <dir> --markets depop\`, \`resell post\`, or the GUI.` };
+    return notSent(platform, `${platform} fills run in a posting session: \`resell post-batch <dir> --markets depop\`, \`resell post\`, or the GUI.`);
   }
   if (!photoPaths.length) {
-    return { platform, status: "error", message: `Browser publishing for ${platform} needs the uploaded photo files from the draft step.` };
+    return notSent(platform, `Browser publishing for ${platform} needs the uploaded photo files from the draft step.`);
   }
   // The form would cut it silently; stop before a tab opens instead.
   const over = descriptionOverLimit(platform, listing.description);
-  if (over) return { platform, status: "error", message: over };
+  if (over) return notSent(platform, over);
   return fillInSession(deps.browserSession, deps.fillRecorder, platform, listing, photoPaths);
 }
 
@@ -320,20 +328,12 @@ export async function publishDraftBundle(
 
     const listing = listingForPlatform(opts.draft, platform);
     if (!listing) {
-      results.push({
-        platform,
-        status: "error",
-        message: `No draft listing was generated for ${platform}`,
-      });
+      results.push(notSent(platform, `No draft listing was generated for ${platform}`));
       continue;
     }
 
     if (platform !== "ebay" && (!Number.isFinite(listing.price) || listing.price <= 0)) {
-      results.push({
-        platform,
-        status: "error",
-        message: `${platform} needs a positive price before publishing; set it manually or use Copy listing.`,
-      });
+      results.push(notSent(platform, `${platform} needs a positive price before publishing; set it manually or use Copy listing.`));
       continue;
     }
 
@@ -354,7 +354,9 @@ export async function publishDraftBundle(
         results.push({
           platform,
           status: "published",
-          message: `eBay published: offer ${published.offerId}, listing ${published.listingId}`,
+          message: published.existing
+            ? `Already on eBay: listing ${published.listingId} (offer ${published.offerId}); nothing new was made.`
+            : `eBay published: offer ${published.offerId}, listing ${published.listingId}`,
           offerId: published.offerId,
           listingId: published.listingId,
           env: ebayEnv,

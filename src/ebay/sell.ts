@@ -102,6 +102,12 @@ interface ExistingOffer {
   status?: string;
 }
 
+function listingIdOf(offer: Record<string, unknown>): string | undefined {
+  const nested = (offer.listing as { listingId?: unknown } | undefined)?.listingId;
+  if (typeof nested === "string" && nested) return nested;
+  return typeof offer.listingId === "string" && offer.listingId ? offer.listingId : undefined;
+}
+
 async function existingOffers(sku: string): Promise<ExistingOffer[]> {
   let result: unknown;
   try {
@@ -119,7 +125,9 @@ async function existingOffers(sku: string): Promise<ExistingOffer[]> {
     if (typeof offer.offerId !== "string" || !offer.offerId) return [];
     return [{
       offerId: offer.offerId,
-      listingId: typeof offer.listingId === "string" ? offer.listingId : undefined,
+      // eBay nests it: offer.listing.listingId. Reading only the top level missed every live
+      // listing, so a re-publish refused as "already has offers" instead of finding it (2026-11-28).
+      listingId: listingIdOf(offer),
       status: typeof offer.status === "string" ? offer.status : undefined,
     }];
   });
@@ -151,13 +159,13 @@ export async function offerStock(offerId: string): Promise<"active" | "sold" | "
 export async function publishListing(
   draft: ListingDraft,
   opts: PostOptions
-): Promise<{ offerId: string; listingId: string }> {
+): Promise<{ offerId: string; listingId: string; existing?: boolean }> {
   // Stable SKUs make retries detectable. A published offer for this SKU is the
   // listing already; one unpublished offer is a run that died before publish
   // and is resumed. Anything else is ambiguous and left for a human.
   const priorOffers = await existingOffers(opts.sku);
   const priorPublished = priorOffers.find((offer) => offer.status === "PUBLISHED" && offer.listingId);
-  if (priorPublished?.listingId) return { offerId: priorPublished.offerId, listingId: priorPublished.listingId };
+  if (priorPublished?.listingId) return { offerId: priorPublished.offerId, listingId: priorPublished.listingId, existing: true };
   const unpublished = priorOffers.filter((offer) => offer.status === "UNPUBLISHED");
   if (priorOffers.length && (unpublished.length !== 1 || priorOffers.length !== 1)) {
     throw new Error(

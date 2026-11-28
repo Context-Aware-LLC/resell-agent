@@ -624,7 +624,8 @@ export function lazyDepopSession(
           s = await (opened ??= open());
         } catch (e) {
           const hint = e instanceof CliError && e.hint ? ` ${e.hint}` : "";
-          return { status: "error", message: `Depop session didn't start: ${e instanceof Error ? e.message : String(e)}${hint}` };
+          // No tab was filled, so Depop is plainly not posted (2026-11-28).
+          return { status: "not_posted", message: `Depop session didn't start: ${e instanceof Error ? e.message : String(e)}${hint}` };
         }
         return s.forItem({ ...ctx, label: listing.title }).fill(platform, listing, photoPaths);
       },

@@ -66,16 +66,16 @@ const first = await postDraft(
   }
 );
 assert.strictEqual(first.complete, false);
-assert.deepStrictEqual(first.results.map((r) => r.status), ["published", "error", "unknown"]);
+assert.deepStrictEqual(first.results.map((r) => r.status), ["published", "not_posted", "unknown"]);
 const saved = readDraftFile(path);
 const savedStatus = (s: typeof saved) => ["ebay", "poshmark", "depop"].map((p) => s.publishResults.find((r) => r.platform === p)?.status);
-assert.deepStrictEqual(savedStatus(saved), ["published", "error", "unknown"]);
+assert.deepStrictEqual(savedStatus(saved), ["published", "not_posted", "unknown"]);
 assert.strictEqual(saved.ebay?.merchantLocationKey, "loc", "eBay settings persist for retries");
 assert.match(saved.publishResults.find((r) => r.platform === "poshmark")!.message, /Poshmark assisted fill isn't built yet/);
 assert.deepStrictEqual(calls.slice(1), ["depop"], "Poshmark never reaches the session");
 const sku = calls[0];
 
-// Retry with no flags: eBay skipped (settings came from the file), Poshmark errors again, Depop's
+// Retry with no flags: eBay skipped (settings came from the file), Poshmark is not sent again, Depop's
 // `unknown` skipped until Sam verifies it (verify-first), so the merged state stays incomplete.
 calls.length = 0;
 const second = await postDraft(
@@ -93,8 +93,8 @@ const second = await postDraft(
   }
 );
 assert.strictEqual(second.complete, false);
-assert.deepStrictEqual(second.results.map((r) => r.status), ["skipped", "error", "skipped"]);
-assert.deepStrictEqual(savedStatus(readDraftFile(path)), ["published", "error", "unknown"]);
+assert.deepStrictEqual(second.results.map((r) => r.status), ["skipped", "not_posted", "skipped"]);
+assert.deepStrictEqual(savedStatus(readDraftFile(path)), ["published", "not_posted", "unknown"]);
 assert.deepStrictEqual(calls, []);
 assert.ok(sku.startsWith("ebay:resale-gui-"), "stable per-draft SKU");
 
@@ -150,7 +150,7 @@ assert.strictEqual(JSON.parse(bad.stdout).error.code, "usage");
 const status = run("status", "--draft", path);
 assert.strictEqual(status.status, 0);
 const statusData = JSON.parse(status.stdout).data;
-assert.deepStrictEqual(statusData.listings.map((l: any) => l.publish.status), ["published", "error", "unknown"]);
+assert.deepStrictEqual(statusData.listings.map((l: any) => l.publish.status), ["published", "not_posted", "unknown"]);
 
 // `post` exits 3 from the merged state: the stored Depop `unknown` keeps it incomplete.
 const incomplete = run("post", "--draft", path, "--platforms", "depop");

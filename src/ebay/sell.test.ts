@@ -108,7 +108,15 @@ function stub(offers: unknown[], allowed: number[] | null = APPAREL): void {
 {
   stub([{ offerId: "old", listingId: "live-1", status: "PUBLISHED" }]);
   const out = await publishListing(listing, baseOpts);
-  assert.deepEqual(out, { offerId: "old", listingId: "live-1" });
+  assert.deepEqual(out, { offerId: "old", listingId: "live-1", existing: true });
+  assert.deepEqual(calls, ["GET /sell/inventory/v1/offer?sku=resale-sku-1"]);
+}
+
+// eBay's real shape nests the id (offer.listing.listingId); it is found the same way (2026-11-28).
+{
+  stub([{ offerId: "376697836011", status: "PUBLISHED", listing: { listingId: "800974997433", listingStatus: "ACTIVE", soldQuantity: 0 } }]);
+  const out = await publishListing(listing, baseOpts);
+  assert.deepEqual(out, { offerId: "376697836011", listingId: "800974997433", existing: true });
   assert.deepEqual(calls, ["GET /sell/inventory/v1/offer?sku=resale-sku-1"]);
 }
 

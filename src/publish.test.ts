@@ -61,11 +61,11 @@ const result = await publishDraftBundle(
   }
 );
 
-// Poshmark has no fill script in this cut (D1): a clear error, and the session is never asked.
+// Poshmark has no fill script in this cut (D1): not posted, with a clear reason, and the session is never asked.
 assert.deepEqual(calls, ["ebay:ebay:57988", "browser:depop:depop"]);
 assert.equal(result.results.length, 3);
 assert.equal(result.results[0].status, "published");
-assert.equal(result.results[1].status, "error");
+assert.equal(result.results[1].status, "not_posted");
 assert.match(result.results[1].message, /Poshmark assisted fill isn't built yet; use Copy listing/);
 assert.equal(result.results[2].status, "published");
 
@@ -73,7 +73,7 @@ assert.equal(result.results[2].status, "published");
 process.env.ENABLE_BROWSER_AUTOMATION = "1";
 process.env.DEPOP_BROWSER_FLOW = '{"url":"https://www.depop.com/products/create/"}';
 const noSession = await publishDraftBundle({ draft, photoPaths: ["/tmp/photo1.jpg"], platforms: ["depop", "poshmark"] });
-assert.deepEqual(noSession.results.map((r) => r.status), ["error", "error"]);
+assert.deepEqual(noSession.results.map((r) => r.status), ["not_posted", "not_posted"]);
 assert.match(noSession.results[0].message, /posting session/);
 delete process.env.ENABLE_BROWSER_AUTOMATION;
 delete process.env.DEPOP_BROWSER_FLOW;
@@ -149,7 +149,7 @@ assert.throws(() => toEbayOptions(draft, settingsNoUrls, undefined, "", []), /ph
     { browserSession: { fill: async () => { filled++; return { status: "published", message: "", url: "https://www.depop.com/products/1/" }; } } }
   );
   assert.equal(filled, 0);
-  assert.equal(out.results[0].status, "error");
+  assert.equal(out.results[0].status, "not_posted", "nothing reached Depop, so it is not posted, not an error");
   assert.match(out.results[0].message, /1,001 characters; Depop allows 1,000/);
 }
 

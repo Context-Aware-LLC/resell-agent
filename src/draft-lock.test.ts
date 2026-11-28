@@ -261,7 +261,7 @@ for (const status of ["published", "unknown", "held"] as const) {
     },
   });
   assert.deepStrictEqual(filled, ["depop"], `poshmark stored ${status} mid-run: no second fill`);
-  assert.deepStrictEqual(outcome.results.map((r) => [r.platform, r.status]), [["depop", "published"], ["poshmark", "error"]]);
+  assert.deepStrictEqual(outcome.results.map((r) => [r.platform, r.status]), [["depop", "published"], ["poshmark", "not_posted"]]);
   assert.strictEqual(entry(path, "poshmark")?.status, status);
   assert.strictEqual(entry(path, "poshmark")?.message, `marked ${status} during the Depop wait`);
 }
