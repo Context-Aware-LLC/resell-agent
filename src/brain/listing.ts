@@ -31,6 +31,81 @@ export function fitDescription(text: string, limit: number): string {
 type Ask = (system: string, messages: Msg[], maxTokens?: number) => Promise<string>;
 type Reply = { title: string; description: string };
 
+/** Depop's description, as parts the code lays out. A free-form draft ran past 1,000 too often. */
+export type DescriptionParts = { summary: string; details: string[]; flaws: string[]; closing: string };
+
+const DEPOP_TEMPLATE = `Depop description template. Fill these parts; the code lays them out, so no headings
+or bullets of your own. Budgets are hard limits:
+- "summary": 1-2 sentences, at most 220 characters: brand, item, color, size, the key features,
+  and the overall condition.
+- "details": up to 4 short facts, each at most 70 characters (material, measurements, retail).
+- "flaws": one line per flaw in the attributes, each at most 90 characters. Never drop a flaw.
+- "closing": one sentence, at most 140 characters (who it suits, ask for more photos).
+Reply with ONLY JSON: { "title": string, "summary": string, "details": string[], "flaws": string[], "closing": string }`;
+
+/**
+ * Lays the parts out under the limit. Over it, the closing goes first, then details from the
+ * end; the flaws stay. Only if summary plus flaws alone are too long does a sentence cut apply.
+ */
+export function renderDescription(parts: DescriptionParts, limit: number): string {
+  const layout = (p: DescriptionParts) =>
+    [
+      p.summary.trim(),
+      p.details.length ? p.details.map((d) => `- ${d.trim()}`).join("\n") : "",
+      p.flaws.length ? `Flaws:\n${p.flaws.map((f) => `- ${f.trim()}`).join("\n")}` : "",
+      p.closing.trim(),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+  const p = { ...parts, details: [...parts.details] };
+  let text = layout(p);
+  if (text.length > limit && p.closing) { p.closing = ""; text = layout(p); }
+  while (text.length > limit && p.details.length) { p.details.pop(); text = layout(p); }
+  return fitDescription(text, limit);
+}
+
+function readParts(raw: string): { title: string; parts: DescriptionParts } {
+  const r = parseJson<Partial<DescriptionParts> & { title?: string; description?: string }>(raw);
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "") : []);
+  return {
+    title: r.title ?? "",
+    // A reply in the old free-form shape still works: its description stands in as the summary.
+    parts: { summary: r.summary ?? r.description ?? "", details: list(r.details), flaws: list(r.flaws), closing: r.closing ?? "" },
+  };
+}
+
+async function generateTemplated(attrs: ItemAttributes, price: PriceSuggestion, limit: number, ask: Ask) {
+  const messages: Msg[] = [
+    {
+      role: "user",
+      content:
+        `Platform rules: ${VOICE.depop} The whole description must be at most ${limit} characters.\n\n${DEPOP_TEMPLATE}` +
+        `\n\nAttributes: ${JSON.stringify(attrs)}\nTarget price: ${price.suggested} ${price.currency}\n\nWrite the listing as JSON.`,
+    },
+  ];
+  const raw = await ask(SYSTEM, messages, 2500);
+  let { title, parts } = readParts(raw);
+  const length = renderDescription(parts, Number.MAX_SAFE_INTEGER).length;
+  if (length > limit) {
+    // One rewrite before anything is dropped: dropping loses details, which a rewrite can keep.
+    const retry = await ask(
+      SYSTEM,
+      [
+        ...messages,
+        { role: "assistant", content: raw },
+        {
+          role: "user",
+          content: `Laid out, that description is ${length} characters; the limit is ${limit}. Shorten the parts to fit. Keep the condition and every flaw; shorten the closing and details first. Reply with the same JSON.`,
+        },
+      ],
+      2500
+    );
+    const again = readParts(retry);
+    if (again.parts.summary) parts = again.parts;
+  }
+  return { title, description: renderDescription(parts, limit) };
+}
+
 export async function generateListing(
   attrs: ItemAttributes,
   price: PriceSuggestion,
@@ -38,6 +113,10 @@ export async function generateListing(
   ask: Ask = complete
 ): Promise<ListingDraft> {
   const limit = DESCRIPTION_LIMITS[platform];
+  if (platform === "depop" && limit) {
+    const { title, description } = await generateTemplated(attrs, price, limit, ask);
+    return { platform, title: title.slice(0, 120), description, price: price.suggested, condition: attrs.condition };
+  }
   const messages: Msg[] = [
     {
       role: "user",

@@ -1,6 +1,6 @@
 // Listing generation against a scripted model. Run: npm test
 import assert from "node:assert";
-import { fitDescription, generateListing } from "./listing.js";
+import { fitDescription, generateListing, renderDescription, type DescriptionParts } from "./listing.js";
 import type { ItemAttributes, PriceSuggestion } from "../types.js";
 
 const attrs: ItemAttributes = {
@@ -10,35 +10,63 @@ const attrs: ItemAttributes = {
 const price: PriceSuggestion = { suggested: 150, low: 120, high: 180, currency: "USD", basis: "test", sampleSize: 1 };
 const reply = (description: string) => JSON.stringify({ title: "Louboutin heels", description });
 
-// The Depop prompt names the cap; a reply within it is used as-is.
+const parts = (p: Partial<DescriptionParts>) =>
+  JSON.stringify({ title: "Louboutin heels", summary: "Louboutin pumps, EU 37.5.", details: [], flaws: [], closing: "", ...p });
+
+// Depop: the prompt carries the template and the cap; the code lays the parts out.
 {
   const prompts: string[] = [];
-  const ask = async (_s: string, messages: { content: unknown }[]) => { prompts.push(JSON.stringify(messages)); return reply("Short."); };
+  const ask = async (_s: string, messages: { content: unknown }[]) => {
+    prompts.push(JSON.stringify(messages));
+    return parts({ details: ["Leather upper"], flaws: ["Scuffed heel tips"], closing: "Ask for more photos." });
+  };
   const out = await generateListing(attrs, price, "depop", ask);
-  assert.equal(out.description, "Short.");
+  assert.equal(out.description, "Louboutin pumps, EU 37.5.\n\n- Leather upper\n\nFlaws:\n- Scuffed heel tips\n\nAsk for more photos.");
   assert.equal(prompts.length, 1);
   assert.match(prompts[0], /1000 characters/);
+  assert.match(prompts[0], /template/);
 }
 
-// Too long: the model is asked once to shorten (keeping condition and flaws), and its rewrite is used.
+// Depop over the cap: one rewrite, then the closing and details are dropped before any flaw.
 {
-  const replies = [reply("x".repeat(1400)), reply("Rewritten, keeps the scuffed heel tips.")];
+  const long = { details: ["d".repeat(300), "e".repeat(300)], flaws: ["f".repeat(300)], closing: "c".repeat(300) };
+  const prompts: string[] = [];
+  const ask = async (_s: string, messages: { content: unknown }[]) => { prompts.push(JSON.stringify(messages)); return parts(long); };
+  const out = await generateListing(attrs, price, "depop", ask);
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /every flaw/);
+  assert.ok(out.description.length <= 1000);
+  assert.ok(out.description.includes("f".repeat(300)), "the flaw survives");
+  assert.ok(!out.description.includes("c".repeat(300)), "the closing went first");
+  assert.ok(out.description.includes("d".repeat(300)), "details go from the end");
+}
+
+// A free-form reply on Depop still yields a description.
+{
+  const out = await generateListing(attrs, price, "depop", async () => reply("Short."));
+  assert.equal(out.description, "Short.");
+}
+
+// Poshmark keeps the free-form path: too long gets one rewrite, which is used.
+{
+  const replies = [reply("x".repeat(1600)), reply("Rewritten, keeps the scuffed heel tips.")];
   const prompts: string[] = [];
   const ask = async (_s: string, messages: { content: unknown }[]) => { prompts.push(JSON.stringify(messages)); return replies.shift()!; };
-  const out = await generateListing(attrs, price, "depop", ask);
+  const out = await generateListing(attrs, price, "poshmark", ask);
   assert.equal(out.description, "Rewritten, keeps the scuffed heel tips.");
   assert.equal(prompts.length, 2);
-  assert.match(prompts[1], /1400 characters/);
-  assert.match(prompts[1], /every flaw/);
+  assert.match(prompts[1], /1600 characters/);
 }
 
 // Still too long after the rewrite: cut at a sentence end, never past the cap.
 {
-  const replies = [reply("x".repeat(1400)), reply(`${"Sentence one. ".repeat(80)}`)];
-  const out = await generateListing(attrs, price, "depop", async () => replies.shift()!);
-  assert.ok(out.description.length <= 1000);
+  const replies = [reply("x".repeat(1600)), reply(`${"Sentence one. ".repeat(120)}`)];
+  const out = await generateListing(attrs, price, "poshmark", async () => replies.shift()!);
+  assert.ok(out.description.length <= 1500);
   assert.match(out.description, /\.$/);
 }
+
+assert.equal(renderDescription({ summary: "S.", details: [], flaws: [], closing: "" }, 1000), "S.", "empty parts leave no gaps");
 
 // eBay has no description cap: no rewrite.
 {
