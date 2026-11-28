@@ -323,6 +323,10 @@ function renderPage(boot: GuiBootState): string {
     #global-status[data-kind="success"] { color: var(--gold); }
     #global-status[data-kind="error"] { color: oklch(0.78 0.12 25); }
     #global-status[data-kind="info"] { color: oklch(0.82 0.015 312); }
+    #publish-note { margin-top: 0.75rem; font-size: 0.9rem; color: var(--muted); }
+    #publish-note[hidden] { display: none; }
+    #publish-note[data-kind="success"] { color: var(--green); }
+    #publish-note[data-kind="error"] { color: var(--red); }
     .photo-strip { display: grid; gap: 0.45rem; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
     .photo-strip[hidden] { display: none; }
     .thumb { margin: 0; border: 1px solid var(--line-dark); border-radius: var(--radius); overflow: hidden; background: var(--aubergine-2); }
@@ -543,6 +547,7 @@ function renderPage(boot: GuiBootState): string {
         <div class="actions" style="margin-top:1rem;">
           <button id="publish-all" type="button">Publish all</button>
         </div>
+        <div id="publish-note" data-kind="info" role="status" hidden></div>
         <div id="publish-results" class="results"></div>
       </section>
     </div>

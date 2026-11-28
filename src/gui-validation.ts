@@ -113,9 +113,9 @@ export function mergeEditableListingFields(
       listing.title = editableText(input.title, `${input.platform} title`, MAX_TITLE_LENGTH);
     }
     if (Object.hasOwn(input, "description")) {
+      // Over a market's cap still saves: the card's counter shows it, and publishing stops that
+      // market alone. Throwing here blocked every save, and with it eBay's publish.
       listing.description = editableText(input.description, `${input.platform} description`, MAX_DESCRIPTION_LENGTH);
-      const over = descriptionOverLimit(input.platform, listing.description);
-      if (over) throw new Error(over);
     }
     if (Object.hasOwn(input, "price")) listing.price = editablePrice(input.price, input.platform !== "ebay");
     if (Object.hasOwn(input, "categoryId")) {
