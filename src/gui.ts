@@ -22,6 +22,7 @@ import { prefillStock, RESELL_DIR, type PrefillStock } from "./batch.js";
 import { lazyDepopSession } from "./depop-fill.js";
 import { buildGuiScript, type GuiBootState } from "./gui-client.js";
 import { draftListRows, isGuiDraftId, keepFromSweep, unmappedByMarket } from "./gui-drafts.js";
+import { ITEM_TYPES, ITEM_TYPE_LABELS } from "./item-type.js";
 import { GUI_PLATFORMS, mergeEditableListingFields, validatePlatformSelection } from "./gui-validation.js";
 import { applyRuntimeSettings, resetRuntimeSettings, RUNTIME_SECRET_KEYS } from "./runtime-settings.js";
 import type { DraftBundle, Platform } from "./types.js";
@@ -154,6 +155,19 @@ function platformLabels(platforms: Platform[]): Record<Platform, string> {
     depop: "Depop",
   };
   return Object.fromEntries(platforms.map((platform) => [platform, labels[platform]])) as Record<Platform, string>;
+}
+
+/** A Drafts filter group: one checkbox per value, with a count the client fills in. */
+function filterChecks(group: "platform" | "type", options: [string, string][]): string {
+  return options
+    .map(
+      ([value, label]) => `
+          <label class="check filter-check">
+            <input type="checkbox" data-filter="${group}" value="${value}">
+            <span>${label}</span><span class="filter-count" data-filter-count="${group}:${value}"></span>
+          </label>`
+    )
+    .join("");
 }
 
 function renderPage(boot: GuiBootState): string {
@@ -348,7 +362,15 @@ function renderPage(boot: GuiBootState): string {
     .mark-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
     .mark-row input { flex: 1 1 14rem; }
     .publish-status[data-kind="filling"] { border-color: var(--red); color: var(--red); }
-    #drafts-panel { margin-top: clamp(1rem, 2vw, 1.5rem); }
+    .drafts-layout { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: clamp(1rem, 2vw, 1.5rem); align-items: start; margin-top: clamp(1rem, 2vw, 1.5rem); }
+    .drafts-filters { display: grid; gap: 1rem; position: sticky; top: 5.6rem; }
+    .drafts-filters fieldset { gap: 0.55rem; border: 0; padding: 0; }
+    .drafts-filters legend { padding: 0 0 0.5rem; }
+    .filter-check { display: flex; }
+    .filter-count { margin-left: auto; color: var(--muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+    .drafts-filters #clear-filters { justify-self: start; }
+    .drafts-filters #clear-filters[hidden] { display: none; }
+    @media (max-width: 760px) { .drafts-layout { grid-template-columns: 1fr; } .drafts-filters { position: static; } }
     .drafts-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; margin-bottom: 0.9rem; }
     .drafts-list { display: grid; }
     .draft-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 0.9rem; align-items: center; border-top: 1px solid var(--line); padding: 0.75rem 0.5rem; }
@@ -474,7 +496,18 @@ function renderPage(boot: GuiBootState): string {
         <div id="summary"><p class="muted">Build a draft to see pricing and comparisons.</p></div>
       </section>
     </div>
-    <div class="wrap" data-view="drafts" hidden>
+    <div class="wrap drafts-layout" data-view="drafts" hidden>
+      <aside id="drafts-filters" class="card drafts-filters" aria-label="Filter drafts">
+        <fieldset>
+          <legend>Platform</legend>
+          ${filterChecks("platform", boot.platforms.map((p) => [p, labels[p]]))}
+        </fieldset>
+        <fieldset>
+          <legend>Item type</legend>
+          ${filterChecks("type", ITEM_TYPES.map((t) => [t, ITEM_TYPE_LABELS[t]]))}
+        </fieldset>
+        <button id="clear-filters" class="secondary small" type="button" hidden>Clear filters</button>
+      </aside>
       <section id="drafts-panel" class="card" aria-labelledby="drafts-heading">
         <div class="drafts-head">
           <div><span class="eyebrow">Saved</span><h2 id="drafts-heading">Drafts</h2></div>

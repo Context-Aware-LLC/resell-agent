@@ -1,5 +1,6 @@
 // The GUI Drafts list: what a stored GUI draft looks like in the list, and which drafts the TTL sweep must keep.
 import { unmappedFields } from "./brain/market-fields.js";
+import { itemTypeOf, type ItemType } from "./item-type.js";
 import type { PlatformPublishResult } from "./publish.js";
 import type { DraftBundle, Platform } from "./types.js";
 
@@ -37,6 +38,7 @@ export interface DraftListRow {
   createdAt: string;
   updatedAt: string;
   thumbnailUrl: string | null;
+  itemType: ItemType;
   markets: { platform: Platform; state: MarketState; url?: string }[];
 }
 
@@ -86,6 +88,7 @@ export function draftListRow(record: StoredGuiDraft): DraftListRow {
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     thumbnailUrl: record.photos.length ? `/api/draft/${record.draftId}/photo/0` : null,
+    itemType: itemTypeOf(record.draft?.attributes),
     markets,
   };
 }

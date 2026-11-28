@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { extname } from "node:path";
 import { complete, parseJson, type Msg } from "./anthropic.js";
+import { ITEM_TYPES } from "../item-type.js";
 import type { ItemAttributes } from "../types.js";
 
 function mediaType(path: string): string {
@@ -57,6 +58,7 @@ Reply with ONLY a JSON object, no prose, matching this shape:
   "brandInferred": boolean,
   "productName": string|null,
   "category": string,
+  "itemType": ${ITEM_TYPES.map((t) => `"${t}"`).join("|")},
   "titleKeywords": string[],
   "size": string|null,
   "color": string|null,

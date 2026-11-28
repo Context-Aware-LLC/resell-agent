@@ -1,3 +1,5 @@
+import type { ItemType } from "./item-type.js";
+
 export type Platform = "ebay" | "poshmark" | "depop";
 
 export interface ItemAttributes {
@@ -5,6 +7,7 @@ export interface ItemAttributes {
   brandInferred: boolean; // true = inferred from design signatures, not read off a label
   productName: string | null; // exact product when identifiable, e.g. "Embroidered Linen Midi Dress"
   category: string;
+  itemType?: ItemType; // top-level type for the Drafts filter; absent on old drafts
   titleKeywords: string[];
   size: string | null;
   color: string | null;
