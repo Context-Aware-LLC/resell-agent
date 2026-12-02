@@ -36,3 +36,8 @@ export function itemTypeOf(attrs: Partial<ItemAttributes> | undefined): ItemType
   const text = [attrs?.category, attrs?.productName].filter(Boolean).join(" ").toLowerCase();
   return KEYWORDS.find(([, re]) => re.test(text))?.[0] ?? "other";
 }
+
+/** The dimensions field contains model estimates, not tagged sizes or package measurements. */
+export function estimatedItemDimensions(attrs: ItemAttributes): string | null {
+  return itemTypeOf(attrs) === "shoes" ? null : attrs.dimensions;
+}

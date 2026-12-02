@@ -13,6 +13,18 @@ const reply = (description: string) => JSON.stringify({ title: "Louboutin heels"
 const parts = (p: Partial<DescriptionParts>) =>
   JSON.stringify({ title: "Louboutin heels", summary: "Louboutin pumps, EU 37.5.", details: [], flaws: [], closing: "", ...p });
 
+// All platform prompts exclude legacy shoe estimates but retain the tagged size.
+for (const platform of ["ebay", "poshmark", "depop"] as const) {
+  const dimensions = "11 x 4 x 5 in (estimate)";
+  const draft = await generateListing({ ...attrs, dimensions }, price, platform, async (system, messages) => {
+    assert.match(system, /omit estimated overall dimensions/);
+    assert.doesNotMatch(String(messages[0].content), /11 x 4 x 5/);
+    assert.match(String(messages[0].content), /"size":"37.5"/);
+    return reply("Size EU 37.5.");
+  });
+  assert.equal(draft.description, "Size EU 37.5.");
+}
+
 // Depop: the prompt carries the template and the cap; the code lays the parts out.
 {
   const prompts: string[] = [];
