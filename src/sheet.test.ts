@@ -34,6 +34,15 @@ assert.ok(md.includes("≈ 27 x 24 in (estimate)"), "shows the estimated dimensi
 assert.ok(md.includes("Exact piece: Patagonia Synchilla Snap-T"), "names the exact piece");
 assert.ok(md.includes("patagonia: $139"), "lists where it sells new");
 
+const shoes = renderSheet({
+  ...bundle,
+  attributes: { ...bundle.attributes, itemType: "shoes", category: "Pumps", size: "37.5" },
+  listings: [{ ...bundle.listings[0], packageWeightLb: 2.5, itemSpecifics: { "EU Shoe Size": ["37.5"] } }],
+});
+assert.doesNotMatch(shoes, /Dimensions:|27 x 24/);
+assert.match(shoes, /EU Shoe Size: 37.5/);
+assert.match(shoes, /Package weight.*2.5 lb/);
+
 // No comps -> manual price, no crash.
 const empty = renderSheet({ ...bundle, price: { ...bundle.price, suggested: 0, low: 0, high: 0 }, comparison: [] });
 assert.ok(empty.includes("set it manually"));

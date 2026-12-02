@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { extname } from "node:path";
 import { complete, parseJson, type Msg } from "./anthropic.js";
-import { ITEM_TYPES } from "../item-type.js";
+import { estimatedItemDimensions, ITEM_TYPES } from "../item-type.js";
 import type { ItemAttributes } from "../types.js";
 
 function mediaType(path: string): string {
@@ -35,7 +35,9 @@ model you recognise (e.g. "Embroidered Linen Midi Dress", "Jackie 1961 Small Hob
 "Quick Sneaker"). This enables retail and comp lookups for the exact piece. Use null
 unless you genuinely recognise the specific product; never invent a plausible name.
 
-For "dimensions", ESTIMATE the item's approximate size and return a short string
+For "dimensions", return null for all footwear (shoes, boots, heels, etc.). Do not
+guess overall footwear dimensions or include them in other fields. For other items,
+ESTIMATE the item's approximate size and return a short string
 like "≈ 15 x 11 x 4 in (estimate)". Base the estimate on the item's type and its
 typical size, refined by its proportions against anything of known size in frame
 (a hand, a coin or card, standard furniture, a hanger). Always mark it "(estimate)".
@@ -75,7 +77,8 @@ Reply with ONLY a JSON object, no prose, matching this shape:
 export async function extractAttributes(
   photoPaths: string[],
   notes = "",
-  imageSearchHint?: string
+  imageSearchHint?: string,
+  ask: typeof complete = complete
 ): Promise<ItemAttributes> {
   const hint = imageSearchHint
     ? `\n\nAutomated brand leads (${imageSearchHint}). ` +
@@ -88,6 +91,7 @@ export async function extractAttributes(
       text: `Seller notes: ${notes || "(none)"}${hint}\n\nCatalog this item as JSON.`,
     },
   ];
-  const raw = await complete(SYSTEM, [{ role: "user", content }], 2500);
-  return parseJson<ItemAttributes>(raw);
+  const raw = await ask(SYSTEM, [{ role: "user", content }], 2500);
+  const attrs = parseJson<ItemAttributes>(raw);
+  return { ...attrs, dimensions: estimatedItemDimensions(attrs) };
 }

@@ -22,7 +22,7 @@ import { prefillStock, RESELL_DIR, type PrefillStock } from "./batch.js";
 import { lazyDepopSession } from "./depop-fill.js";
 import { buildGuiScript, type GuiBootState } from "./gui-client.js";
 import { draftListRows, isGuiDraftId, keepFromSweep, unmappedByMarket } from "./gui-drafts.js";
-import { ITEM_TYPES, ITEM_TYPE_LABELS } from "./item-type.js";
+import { estimatedItemDimensions, ITEM_TYPES, ITEM_TYPE_LABELS } from "./item-type.js";
 import { GUI_PLATFORMS, mergeEditableListingFields, validatePlatformSelection } from "./gui-validation.js";
 import { applyRuntimeSettings, resetRuntimeSettings, RUNTIME_SECRET_KEYS } from "./runtime-settings.js";
 import type { DraftBundle, Platform } from "./types.js";
@@ -677,7 +677,10 @@ async function persistDraft(record: DraftRecord): Promise<void> {
 function serializedRecord(record: DraftRecord): Record<string, unknown> {
   return {
     draftId: record.draftId,
-    draft: record.draft,
+    draft: {
+      ...record.draft,
+      attributes: { ...record.draft.attributes, dimensions: estimatedItemDimensions(record.draft.attributes) },
+    },
     photos: record.photos.map((photo, index) => ({
       name: photo.name,
       url: `/api/draft/${record.draftId}/photo/${index}`,

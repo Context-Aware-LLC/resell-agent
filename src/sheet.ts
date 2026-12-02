@@ -1,3 +1,4 @@
+import { estimatedItemDimensions } from "./item-type.js";
 import type { DraftBundle, Platform } from "./types.js";
 
 const PLATFORM_LABEL: Record<Platform, string> = {
@@ -40,7 +41,8 @@ export function renderSheet(bundle: DraftBundle, photos: string[] = []): string 
     for (const s of comparison) out.push(`- ${s.source}: median $${s.median}  [$${s.low}–$${s.high}]  n=${s.n}`);
     out.push("");
   }
-  if (a.dimensions) out.push(`Dimensions: ${a.dimensions} — confirm before listing`, "");
+  const dimensions = estimatedItemDimensions(a);
+  if (dimensions) out.push(`Dimensions: ${dimensions} — confirm before listing`, "");
   if (a.flaws.length) out.push(`Flaws: ${a.flaws.join("; ")}`, "");
   if (photos.length) out.push(`Photos: ${photos.join(", ")}`, "");
 
