@@ -1,3 +1,4 @@
+import { estimatedItemDimensions, itemTypeOf } from "../item-type.js";
 import { complete, parseJson, type Msg } from "./anthropic.js";
 import { DESCRIPTION_LIMITS, type ItemAttributes, type ListingDraft, type Platform, type PriceSuggestion } from "../types.js";
 
@@ -74,7 +75,7 @@ function readParts(raw: string): { title: string; parts: DescriptionParts } {
   };
 }
 
-async function generateTemplated(attrs: ItemAttributes, price: PriceSuggestion, limit: number, ask: Ask) {
+async function generateTemplated(attrs: ItemAttributes, price: PriceSuggestion, limit: number, ask: Ask, system: string) {
   const messages: Msg[] = [
     {
       role: "user",
@@ -83,13 +84,13 @@ async function generateTemplated(attrs: ItemAttributes, price: PriceSuggestion, 
         `\n\nAttributes: ${JSON.stringify(attrs)}\nTarget price: ${price.suggested} ${price.currency}\n\nWrite the listing as JSON.`,
     },
   ];
-  const raw = await ask(SYSTEM, messages, 2500);
+  const raw = await ask(system, messages, 2500);
   let { title, parts } = readParts(raw);
   const length = renderDescription(parts, Number.MAX_SAFE_INTEGER).length;
   if (length > limit) {
     // One rewrite before anything is dropped: dropping loses details, which a rewrite can keep.
     const retry = await ask(
-      SYSTEM,
+      system,
       [
         ...messages,
         { role: "assistant", content: raw },
@@ -113,8 +114,12 @@ export async function generateListing(
   ask: Ask = complete
 ): Promise<ListingDraft> {
   const limit = DESCRIPTION_LIMITS[platform];
+  const listingAttrs = { ...attrs, dimensions: estimatedItemDimensions(attrs) };
+  const system = itemTypeOf(attrs) === "shoes"
+    ? SYSTEM + "\nFor footwear, omit estimated overall dimensions from the title and description. Keep the known shoe size."
+    : SYSTEM;
   if (platform === "depop" && limit) {
-    const { title, description } = await generateTemplated(attrs, price, limit, ask);
+    const { title, description } = await generateTemplated(listingAttrs, price, limit, ask, system);
     return { platform, title: title.slice(0, 120), description, price: price.suggested, condition: attrs.condition };
   }
   const messages: Msg[] = [
@@ -123,18 +128,18 @@ export async function generateListing(
       content:
         `Platform rules: ${VOICE[platform]}` +
         (limit ? ` The description must be at most ${limit} characters, spaces and line breaks included.` : "") +
-        `\n\nAttributes: ${JSON.stringify(attrs)}\n` +
+        `\n\nAttributes: ${JSON.stringify(listingAttrs)}\n` +
         `Target price: ${price.suggested} ${price.currency}\n\n` +
         `Write the listing as JSON.`,
     },
   ];
-  const raw = await ask(SYSTEM, messages, 2500);
+  const raw = await ask(system, messages, 2500);
   const { title } = parseJson<Reply>(raw);
   let { description } = parseJson<Reply>(raw);
   if (limit && description.length > limit) {
     // One rewrite before any cut: a cut could drop the flaws, which buyers must see.
     const retry = await ask(
-      SYSTEM,
+      system,
       [
         ...messages,
         { role: "assistant", content: raw },
