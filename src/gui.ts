@@ -379,6 +379,12 @@ function renderPage(boot: GuiBootState): string {
     @media (max-width: 760px) { .drafts-layout { grid-template-columns: 1fr; } .drafts-filters { position: static; } }
     .drafts-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; margin-bottom: 0.9rem; }
     .drafts-list { display: grid; }
+    .items-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 1.25rem; padding-bottom: 2rem; }
+    .item-card { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
+    .item-photo { width: 100%; aspect-ratio: 1; object-fit: contain; display: grid; place-items: center; background: var(--surface-2); color: var(--muted); }
+    .item-details { padding: 1rem; }
+    .item-details h3 { margin: 0 0 0.75rem; overflow-wrap: anywhere; }
+    .item-details button { margin-top: 1rem; }
     .draft-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 0.9rem; align-items: center; border-top: 1px solid var(--line); padding: 0.75rem 0.5rem; }
     .draft-row.is-open { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--gold-ink); }
     .draft-thumb { width: 56px; height: 56px; object-fit: cover; display: block; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
@@ -415,6 +421,7 @@ function renderPage(boot: GuiBootState): string {
       <nav class="app-nav" aria-label="Main">
         <button id="nav-new" type="button" data-nav="listing">New listing</button>
         <button id="nav-drafts" type="button" data-nav="drafts">Drafts</button>
+        <button id="nav-items" type="button" data-nav="items">Items</button>
       </nav>
     </div>
   </header>
@@ -502,6 +509,14 @@ function renderPage(boot: GuiBootState): string {
         <div id="summary"><p class="muted">Build a draft to see pricing and comparisons.</p></div>
       </section>
     </div>
+    <section class="wrap" data-view="items" hidden aria-labelledby="items-heading">
+      <div class="drafts-head">
+        <div><span class="eyebrow">Your inventory</span><h2 id="items-heading">Items</h2><p class="muted">One item, everywhere you listed it. Based on saved publishing records.</p></div>
+        <button id="refresh-items" class="secondary small" type="button">Refresh</button>
+      </div>
+      <p id="items-count" class="muted" aria-live="polite"></p>
+      <div id="items-grid" class="items-grid" aria-live="polite"></div>
+    </section>
     <div class="wrap drafts-layout" data-view="drafts" hidden>
       <aside id="drafts-filters" class="card drafts-filters" aria-label="Filter drafts">
         <fieldset>
