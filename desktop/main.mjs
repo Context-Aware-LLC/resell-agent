@@ -54,6 +54,7 @@ function createWindow(url) {
     minWidth: 900,
     minHeight: 640,
     title: "resell·agent",
+    icon: join(here, process.platform === "win32" ? "icon.ico" : "icon.png"),
     backgroundColor: "#F6F2F5",
     show: false,
     autoHideMenuBar: true,
