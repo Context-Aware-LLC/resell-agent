@@ -69,7 +69,12 @@ export async function exchangeCode(code: string): Promise<{
   return res.json() as Promise<{ access_token: string; refresh_token: string; expires_in: number }>;
 }
 
-let userTokenCache: { token: string; exp: number } | null = null;
+let userTokenCache: { key: string; token: string; exp: number } | null = null;
+
+// The GUI can switch eBay credentials at runtime.
+export function ebaySessionKey(): string {
+  return JSON.stringify([cfg.apiBase, process.env.EBAY_CLIENT_ID, process.env.EBAY_CLIENT_SECRET, cfg.userRefreshToken]);
+}
 
 // User token (Sell APIs). Refreshed from the stored refresh token.
 export async function getUserToken(): Promise<string> {
@@ -78,7 +83,8 @@ export async function getUserToken(): Promise<string> {
       "EBAY_USER_REFRESH_TOKEN not set. Run `npm run auth-url`, approve, then `npm run auth-exchange -- <code>`."
     );
   }
-  if (userTokenCache && Date.now() < userTokenCache.exp) return userTokenCache.token;
+  const key = ebaySessionKey();
+  if (userTokenCache?.key === key && Date.now() < userTokenCache.exp) return userTokenCache.token;
 
   const body = new URLSearchParams({
     grant_type: "refresh_token",
@@ -87,6 +93,7 @@ export async function getUserToken(): Promise<string> {
   });
   const res = await fetch(`${cfg.apiBase}${OAUTH_TOKEN_PATH}`, {
     method: "POST",
+    signal: AbortSignal.timeout(12_000),
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
       Authorization: `Basic ${basicAuth()}`,
@@ -95,6 +102,6 @@ export async function getUserToken(): Promise<string> {
   });
   if (!res.ok) throw new Error(`user token refresh failed: ${res.status} ${await res.text()}`);
   const j = (await res.json()) as { access_token: string; expires_in: number };
-  userTokenCache = { token: j.access_token, exp: Date.now() + (j.expires_in - 60) * 1000 };
+  userTokenCache = { key, token: j.access_token, exp: Date.now() + (j.expires_in - 60) * 1000 };
   return userTokenCache.token;
 }

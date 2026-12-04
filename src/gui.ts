@@ -21,6 +21,7 @@ import { expectedHost, isExpectedPlatformUrl } from "./browser-automation.js";
 import { prefillStock, RESELL_DIR, type PrefillStock } from "./batch.js";
 import { lazyDepopSession } from "./depop-fill.js";
 import { buildGuiScript, type GuiBootState } from "./gui-client.js";
+import { ACTIVITY_POLL_MS, createItemActivityReader } from "./gui-activity.js";
 import { draftListRows, isGuiDraftId, keepFromSweep, unmappedByMarket } from "./gui-drafts.js";
 import { estimatedItemDimensions, ITEM_TYPES, ITEM_TYPE_LABELS } from "./item-type.js";
 import { GUI_PLATFORMS, mergeEditableListingFields, validatePlatformSelection } from "./gui-validation.js";
@@ -385,6 +386,9 @@ function renderPage(boot: GuiBootState): string {
     .item-details { padding: 1rem; }
     .item-details h3 { margin: 0 0 0.75rem; overflow-wrap: anywhere; }
     .item-details button { margin-top: 1rem; }
+    .item-activity { margin-top: 0.8rem; font-size: 0.85rem; }
+    .item-activity p { margin: 0.25rem 0; }
+    .item-activity strong { color: var(--gold-ink); }
     .draft-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 0.9rem; align-items: center; border-top: 1px solid var(--line); padding: 0.75rem 0.5rem; }
     .draft-row.is-open { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--gold-ink); }
     .draft-thumb { width: 56px; height: 56px; object-fit: cover; display: block; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
@@ -515,6 +519,10 @@ function renderPage(boot: GuiBootState): string {
         <button id="refresh-items" class="secondary small" type="button">Refresh</button>
       </div>
       <p id="items-count" class="muted" aria-live="polite"></p>
+      <div>
+        <span id="items-activity-status" class="muted" role="status"></span>
+        <button id="clear-item-alerts" class="secondary small" type="button" hidden>Clear alerts</button>
+      </div>
       <div id="items-grid" class="items-grid" aria-live="polite"></div>
     </section>
     <div class="wrap drafts-layout" data-view="drafts" hidden>
@@ -1229,6 +1237,7 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
   await cleanupExpiredDrafts();
   await loadDraftRecords();
   const boot = bootState();
+  const readItemActivity = createItemActivityReader();
   let actualPort = listenPort;
   let cleanupTimer: NodeJS.Timeout | undefined;
   const server = createServer(async (req, res) => {
@@ -1291,6 +1300,10 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
       }
       if (method === "GET" && url.pathname === "/api/drafts") {
         handleListDrafts(res);
+        return;
+      }
+      if (method === "GET" && url.pathname === "/api/items/activity") {
+        sendJson(res, 200, { ...await readItemActivity(drafts.values()), pollMs: ACTIVITY_POLL_MS });
         return;
       }
       if (method === "POST" && url.pathname === "/api/publish") {
