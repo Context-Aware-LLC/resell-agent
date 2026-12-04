@@ -40,13 +40,26 @@ export async function fillAspects(
     2000
   );
 
-  const flat = parseJson<Record<string, string>>(raw);
-  // Keep only known aspect names with a real value; wrap in arrays (eBay's shape).
+  return keepFilled(parseJson<Record<string, string>>(raw), attrs, aspects);
+}
+
+// "Size" and "US Shoe Size" are sizes; "Size Type" is not.
+const SIZE_ASPECT = /\bsize\b(?!\s*type)/i;
+
+/**
+ * Keep only known aspect names with a real value, wrapped in arrays (eBay's shape).
+ * With no size in the attributes, a size value is a guess (a required Size gets one anyway),
+ * so it is dropped: publish then asks for it instead of sending a size the item may not be.
+ */
+export function keepFilled(flat: Record<string, unknown>, attrs: ItemAttributes, aspects: AspectSpec[]): Record<string, string[]> {
   const known = new Map(aspects.map((a) => [a.name.toLowerCase(), a.name]));
+  const sizeKnown = Boolean(attrs.size?.trim());
   const out: Record<string, string[]> = {};
   for (const [k, v] of Object.entries(flat)) {
     const name = known.get(k.toLowerCase());
-    if (name && typeof v === "string" && v.trim()) out[name] = [v.trim()];
+    if (!name || typeof v !== "string" || !v.trim()) continue;
+    if (!sizeKnown && SIZE_ASPECT.test(name)) continue;
+    out[name] = [v.trim()];
   }
   return conformAspects(out, aspects);
 }
