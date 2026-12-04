@@ -67,6 +67,7 @@
       "!dist/**/*.test.js",
       "desktop/main.mjs",
       "desktop/icon.png",
+      "desktop/icon.ico",
       "!node_modules/@imgly/**",
       "!node_modules/@xenova/**",
       "!node_modules/@huggingface/**",
@@ -100,7 +101,7 @@
       "title": "Resell Agent"
     },
     "win": {
-      "icon": "desktop/icon.png",
+      "icon": "desktop/icon.ico",
       "target": [
         "nsis",
         "portable"
