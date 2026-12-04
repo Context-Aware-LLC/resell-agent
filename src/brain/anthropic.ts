@@ -1,4 +1,7 @@
 // Tiny Anthropic Messages API client. No SDK dependency — one fetch call.
+// Locally it can run on your Claude subscription instead (see claude-cli.ts).
+
+import { completeWithClaudeCode, useSubscription } from "./claude-cli.js";
 
 export interface Msg {
   role: "user" | "assistant";
@@ -27,7 +30,17 @@ export function authenticationHeaders(
   throw new Error("Missing env ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY.");
 }
 
+/** True when a model call can be made: an API credential, or the local subscription backend. */
+export function modelConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+  try {
+    return useSubscription(env) || Boolean(env.ANTHROPIC_AUTH_TOKEN?.trim() || env.ANTHROPIC_API_KEY?.trim());
+  } catch {
+    return false;
+  }
+}
+
 export async function complete(system: string, messages: Msg[], maxTokens = 1000): Promise<string> {
+  if (useSubscription()) return completeWithClaudeCode(system, messages);
   const res = await fetch(messagesEndpoint(), {
     method: "POST",
     headers: {

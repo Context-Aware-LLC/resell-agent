@@ -119,7 +119,8 @@ screenshots into.
 1. Install and build: `npm install && npm run build` (rebuild after any code change;
    `npm test` builds and runs the tests)
 2. Create a `.env` (gitignored) with `ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`
-   for a gateway) and any eBay keys. Every other variable named in this README is
+   for a gateway, or `CLAUDE_BACKEND=subscription` to run locally on your Claude
+   subscription; see below) and any eBay keys. Every other variable named in this README is
    optional.
    - `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET` from developer.ebay.com when using eBay
    - keep `EBAY_ENV=sandbox` until you are ready to list for real
@@ -133,6 +134,24 @@ provide runtime credentials for a local process instead of putting them in `.env
 Nothing else needed. The Browse API uses an app token that the tool fetches
 automatically. You do need production Browse access approved on your eBay app if you
 set `EBAY_ENV=production`.
+
+### Using your Claude subscription (local only)
+
+On your own machine the app can run on your Claude Pro/Max subscription instead
+of an API key. It calls the Claude Code CLI (`claude -p`, signed in once with
+`claude`) in a bare session: no tools, MCP servers, hooks or CLAUDE.md. Each call
+takes about 4-6 seconds and counts against your subscription's usage limits.
+
+```
+# .env
+CLAUDE_BACKEND=subscription   # or "api" to force the key; unset = subscription only when no key is set
+CLAUDE_CLI_MODEL=sonnet       # optional; any `claude --model` value
+CLAUDE_CLI_PATH=...           # optional; when `claude` is not on PATH
+```
+
+Anthropic's terms allow a personal subscription only in Claude Code on your own
+machine, so this mode refuses to run on Render (`RENDER` set); a hosted deploy
+keeps `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`.
 
 ### Using an Anthropic-compatible gateway
 
@@ -544,6 +563,7 @@ src/
   config.ts         .env loader + eBay endpoint derivation
   brain/
     anthropic.ts    tiny Messages API client
+    claude-cli.ts   local-only backend: same calls via `claude -p` on your subscription
     extract.ts      photos -> attributes (vision)
     price.ts        comps -> price (trimmed stats)
     listing.ts      attributes -> platform-tuned copy

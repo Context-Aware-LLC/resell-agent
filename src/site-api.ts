@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { modelConfigured } from "./brain/anthropic.js";
 import { buildDraft } from "./pipeline.js";
 import { clientKey, corsOrigin, createRateLimiter, parseAllowedOrigins } from "./site-api-policy.js";
 import { publicFileType, resolvePublicFile } from "./site-static.js";
@@ -80,7 +81,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown, extra: Rec
 }
 
 function modelReady(): boolean {
-  return Boolean(process.env.ANTHROPIC_AUTH_TOKEN?.trim() || process.env.ANTHROPIC_API_KEY?.trim());
+  return modelConfigured();
 }
 
 async function savePhoto(file: File, dir: string): Promise<string> {
