@@ -28,6 +28,8 @@ export const DEPOP = {
   /** A listing page: /products/<slug>/ (anything but the sell form). */
   listingPath: /^\/products\/(?!create\/?$)([a-z0-9][a-z0-9_-]*)\/?$/i,
   loginPath: /^\/(login|signup|sign-in|auth)(\/|$)/i,
+  /** Depop's bot wall: "Sorry, not authorized. 403 Forbidden", served to the automated Chrome (seen 2026-11-27, 2026-12-04). */
+  blocked: { title: /^\s*forbidden\b/i, text: /sorry, not authorized/i },
   maxPhotos: 8,
   selectors: {
     photos: 'input[type="file"]',
@@ -70,6 +72,20 @@ export const PREFLIGHT_CONTROLS: readonly (FieldName | "submit")[] = [...BASE_FI
 export const CATEGORY_FIELDS: readonly DepopFieldName[] = ["size", "brand", "color", "shipping"];
 
 const SIGN_IN = "Depop signed this browser out (redirected to sign-in). Sign in again in the Depop Chrome window, then re-run.";
+const BLOCKED = "Depop refused the automated browser (its \"Sorry, not authorized. 403 Forbidden\" page). This is Depop's bot detection, not a form change or a sign-in problem.";
+const BLOCKED_HINT = "List on Depop by hand (Copy listing) until Depop's Partner API access comes through.";
+
+/** Depop's bot wall: a 403 response, or its "Sorry, not authorized" page. Never throws. */
+export async function isBlockedPage(page: any, status?: number): Promise<boolean> {
+  if (status === 403) return true;
+  try {
+    if (DEPOP.blocked.title.test(await page.title())) return true;
+    const text: string = await page.evaluate(() => document.body?.innerText ?? "");
+    return DEPOP.blocked.text.test(text);
+  } catch {
+    return false;
+  }
+}
 
 // ---------- the site (tests point it at a local fixture server) ----------
 
@@ -741,8 +757,10 @@ export async function openDepopSession(opts: DepopSessionOptions = {}): Promise<
     }
     if (orphansClosed) log(`Closed ${orphansClosed} Depop tab(s) left open by an earlier run.`);
 
-    await home.goto(site.sellUrl, { waitUntil: "domcontentloaded" });
+    const first = await home.goto(site.sellUrl, { waitUntil: "domcontentloaded" });
+    let status: number | undefined = first?.status();
     if (isLoginUrl(site, home.url())) {
+      status = undefined; // the sign-in hops below replace that response
       log("Sign in to Depop in the Chrome window that just opened; the session starts once the sell form loads.");
       await setBanner(home, "signin", "resell-agent: sign in to Depop here. The session starts once the sell form loads.", "blue");
       // Sign-in may pass through Google or Apple pages; once back on Depop (and settled), go to the sell form.
@@ -761,6 +779,7 @@ export async function openDepopSession(opts: DepopSessionOptions = {}): Promise<
         }
       }
     }
+    if (await isBlockedPage(home, status)) throw new CliError("depop_blocked", `${BLOCKED}${await savePage(home, opts.logDir)}`, BLOCKED_HINT);
     const signal = await detectHalt(home);
     if (signal) throw new CliError("depop_halted", `Depop halted at session start: ${signal}.${await savePage(home, opts.logDir)}`, "Check the Depop window by hand. List these items by hand (Copy listing) until it's resolved.");
     const missing = await missingBaseControls(home);
@@ -871,10 +890,14 @@ export async function openDepopSession(opts: DepopSessionOptions = {}): Promise<
     // ---- fill (Post is watched already; the tool never clicks it) ----
     let report: FillReport;
     try {
-      await page.goto(site.sellUrl, { waitUntil: "domcontentloaded" });
+      const res = await page.goto(site.sellUrl, { waitUntil: "domcontentloaded" });
       if (isLoginUrl(site, page.url())) {
         halt(SIGN_IN);
         throw new FillError(SIGN_IN);
+      }
+      if (await isBlockedPage(page, res?.status())) {
+        halt(BLOCKED);
+        throw new FillError(`${BLOCKED} ${BLOCKED_HINT}`);
       }
       const before = await detectHalt(page);
       if (before) {

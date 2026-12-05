@@ -58,7 +58,7 @@ const photo = (name: string) => {
 const photos = [photo("front.png"), photo("back.png")];
 
 // ---- the local stand-in for Depop ----
-const fake = { loggedOut: false, state: "", stay: false, createPath: "", slugless: false, createDelayMs: 0, creates: 0, n: 0 };
+const fake = { blocked: false, loggedOut: false, state: "", stay: false, createPath: "", slugless: false, createDelayMs: 0, creates: 0, n: 0 };
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://fixture");
   const html = (body: string) => {
@@ -66,6 +66,10 @@ const server = createServer((req, res) => {
     res.end(body);
   };
   if (req.method === "GET" && url.pathname === "/products/create/") {
+    if (fake.blocked) {
+      res.writeHead(403, { "content-type": "text/html" });
+      return res.end("<title>Forbidden - Depop</title><h1>Sorry, not authorized.</h1><p>403 Forbidden</p>");
+    }
     if (fake.loggedOut) {
       res.writeHead(302, { location: "/login/?next=/products/create/" });
       return res.end();
@@ -378,6 +382,13 @@ try {
   );
   await until(async () => !profileInUse(profile), "Chrome closed after the sign-in tab closed");
   fake.loggedOut = false;
+
+  // ---------- Depop's bot wall (403 "Sorry, not authorized") is named as a block, not a changed form ----------
+  fake.blocked = true;
+  await assert.rejects(openDepopSession(options(profile)), (e: unknown) =>
+    e instanceof CliError && e.code === "depop_blocked" && /bot detection/.test(e.message) && !/couldn't find/.test(e.message) && /Copy listing/.test(e.hint ?? ""));
+  await until(async () => !profileInUse(profile), "Chrome closed after a blocked session start");
+  fake.blocked = false;
 
   // ---------- session-start preflight (E14 stage 1) and an expired sign-in mid-session ----------
   fake.state = "noprice";
