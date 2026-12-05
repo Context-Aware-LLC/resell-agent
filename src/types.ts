@@ -71,6 +71,8 @@ export interface MarketField {
 // Marketplace description caps (characters). eBay has none worth enforcing.
 export const DESCRIPTION_LIMITS: Partial<Record<Platform, number>> = { depop: 1000, poshmark: 1500 };
 export const PLATFORM_NAMES: Record<Platform, string> = { ebay: "eBay", poshmark: "Poshmark", depop: "Depop" };
+/** Depop's sell form has no title: it builds one from the description (Sam, 2026-12-04). */
+export const HAS_TITLE: Record<Platform, boolean> = { ebay: true, poshmark: true, depop: false };
 
 export const DEPOP_FIELD_NAMES = ["category", "size", "brand", "condition", "color", "shipping"] as const;
 export type DepopFieldName = (typeof DEPOP_FIELD_NAMES)[number];
@@ -83,6 +85,7 @@ export interface MarketFields {
 
 export interface ListingDraft {
   platform: Platform;
+  /** Empty for Depop (HAS_TITLE): the market has no title field. */
   title: string;
   description: string;
   price: number;

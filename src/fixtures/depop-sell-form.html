@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
   SYNTHETIC FIXTURE. This is NOT a saved copy of Depop's sell form: it is hand-written, modeled on
-  its shape (photos, title, description, price, a nested category picker, condition, then
+  its shape (photos, description, price (Depop has no title field), a nested category picker, condition, then
   category-dependent size / brand / colour / parcel controls), so the fill script can be tested
   offline. Its attributes match DEPOP.selectors in src/depop-fill.ts. The live check against Depop
   is the session-start preflight (E14) and Sam's first live session.
@@ -37,8 +37,6 @@
   <div id="photo-count">0 photos</div>
   <div data-testid="photo-upload__error" role="alert" hidden></div>
 
-  <label for="title">Title</label>
-  <input id="title" data-testid="title__input" maxlength="80">
   <label for="description">Description</label>
   <textarea id="description" data-testid="description__input" rows="5"></textarea>
   <label for="price" id="price-label">Price</label>
@@ -134,7 +132,7 @@
   // Post: the listing-create request, then (on a slug) the listing page. Only Sam clicks this.
   document.getElementById("post").addEventListener("click", async () => {
     const body = {
-      title: document.getElementById("title").value,
+      description: document.getElementById("description").value,
       price: document.getElementById("price")?.value,
       category: chosen,
       size: document.getElementById("size")?.value ?? null,

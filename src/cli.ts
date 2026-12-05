@@ -213,7 +213,7 @@ async function cmdDraft() {
       for (const s of file.comparison) say(`  ${s.source.padEnd(16)} ${String(s.median).padStart(7)}  [${s.low}-${s.high}]  n=${s.n}`);
     }
     for (const l of file.listings) {
-      say(`\n--- ${l.platform} ---\n${l.title}\n${l.description}`);
+      say(`\n--- ${l.platform} ---\n${l.title ? `${l.title}\n` : ""}${l.description}`);
       if (l.platform === "ebay") {
         say(`category: ${l.categoryId ?? "(unresolved — pass --category on post)"}`);
         const specs = Object.entries(l.itemSpecifics ?? {});

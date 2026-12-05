@@ -37,7 +37,12 @@ for (const platform of ["ebay", "poshmark", "depop"] as const) {
   assert.equal(prompts.length, 1);
   assert.match(prompts[0], /1000 characters/);
   assert.match(prompts[0], /template/);
+  // Depop has no title field: none is asked for, and one in the reply is dropped.
+  assert.equal(out.title, "");
+  assert.doesNotMatch(prompts[0], /"title"/);
 }
+// eBay still gets its title.
+assert.equal((await generateListing(attrs, price, "ebay", async () => reply("x"))).title, "Louboutin heels");
 
 // Depop over the cap: one rewrite, then the closing and details are dropped before any flaw.
 {

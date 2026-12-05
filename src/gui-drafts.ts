@@ -83,7 +83,8 @@ export function draftListRow(record: StoredGuiDraft): DraftListRow {
   const price = lead && Number.isFinite(lead.price) ? lead.price : (Number.isFinite(record.draft?.price?.suggested) ? record.draft.price.suggested : null);
   return {
     draftId: record.draftId,
-    title: lead?.title || record.draft?.attributes?.productName || "Untitled draft",
+    // A Depop-only draft has no title (Depop has none): another market's, then the product name.
+    title: lead?.title || listings.find((l) => l.title)?.title || record.draft?.attributes?.productName || "Untitled draft",
     price,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,

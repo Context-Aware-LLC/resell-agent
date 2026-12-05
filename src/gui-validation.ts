@@ -1,4 +1,4 @@
-import { DESCRIPTION_LIMITS, PLATFORM_NAMES, type DraftBundle, type ListingDraft, type Platform } from "./types.js";
+import { DESCRIPTION_LIMITS, HAS_TITLE, PLATFORM_NAMES, type DraftBundle, type ListingDraft, type Platform } from "./types.js";
 
 export const GUI_PLATFORMS: readonly Platform[] = ["ebay", "poshmark", "depop"];
 
@@ -109,7 +109,8 @@ export function mergeEditableListingFields(
     const listing = byPlatform.get(input.platform);
     if (!listing) throw new Error(`No stored draft listing exists for ${input.platform}.`);
 
-    if (Object.hasOwn(input, "title")) {
+    // Depop has no title field (HAS_TITLE); a title sent for it is ignored.
+    if (Object.hasOwn(input, "title") && HAS_TITLE[input.platform]) {
       listing.title = editableText(input.title, `${input.platform} title`, MAX_TITLE_LENGTH);
     }
     if (Object.hasOwn(input, "description")) {

@@ -56,7 +56,7 @@ if (root) {
     const copy = el.querySelector(".live-copy");
     if (heading) heading.textContent = listing.platform ?? "";
     if (price) price.textContent = money(listing.price);
-    if (copy) copy.textContent = `${listing.title ?? ""}\n\n${listing.description ?? ""}`;
+    if (copy) copy.textContent = [listing.title, listing.description].filter(Boolean).join("\n\n");
     return el;
   };
 

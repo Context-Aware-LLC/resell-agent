@@ -44,6 +44,8 @@ const manualPrice = mergeEditableListingFields(draft, [{ platform: "depop", pric
 assert.equal(manualPrice.listings[1].price, 0);
 assert.throws(() => mergeEditableListingFields(draft, [{ platform: "ebay", price: Number.NaN }]), /finite positive/);
 assert.throws(() => mergeEditableListingFields(draft, [{ platform: "depop", categoryId: "123" }]), /Only eBay/);
+// Depop has no title field: an empty one (or any) sent for it is ignored, not refused.
+assert.equal(mergeEditableListingFields(draft, [{ platform: "depop", title: "" }]).listings[1].title, "Depop");
 // An over-cap Depop description still saves: blocking the save blocked eBay's publish too (2026-11-28).
 // The cap stops that market at publish time instead (publish.test.ts).
 assert.equal(mergeEditableListingFields(draft, [{ platform: "depop", description: "x".repeat(1001) }]).listings[1].description.length, 1001);

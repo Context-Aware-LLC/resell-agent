@@ -34,7 +34,6 @@ export const DEPOP = {
   selectors: {
     photos: 'input[type="file"]',
     photoError: '[data-testid="photo-upload__error"]',
-    title: '[data-testid="title__input"], input[name="title"]',
     description: '[data-testid="description__input"], textarea[name="description"]',
     price: '[data-testid="price__input"], input[name="price"]',
     category: '[data-testid="category__select"], [aria-label="Category"]',
@@ -63,9 +62,10 @@ export const DEPOP = {
   },
 } as const;
 
-type FieldName = "photos" | "title" | "description" | "price" | DepopFieldName;
+/** No title: Depop's sell form has none (it builds one from the description). */
+type FieldName = "photos" | "description" | "price" | DepopFieldName;
 /** E14 stage 1: on a blank form, checked once at session start (a miss halts Depop). */
-export const BASE_FIELDS: readonly FieldName[] = ["photos", "title", "description", "price", "category", "condition"];
+export const BASE_FIELDS: readonly FieldName[] = ["photos", "description", "price", "category", "condition"];
 /** The session-start check: the blank-form fields plus the Post button, whose click is the fail-safe submit signal. */
 export const PREFLIGHT_CONTROLS: readonly (FieldName | "submit")[] = [...BASE_FIELDS, "submit"];
 /** E14 stage 2: appear once a category is chosen; checked per tab (a miss is an `error` on that item). */
@@ -85,6 +85,13 @@ export async function isBlockedPage(page: any, status?: number): Promise<boolean
   } catch {
     return false;
   }
+}
+
+/** A Depop listing has no title: name it by the description's opening words. */
+export function listingLabel(listing: ListingDraft): string {
+  if (listing.title.trim()) return listing.title.trim();
+  const first = listing.description.trim().split(/\r?\n|(?<=[.!?])\s/)[0] ?? "";
+  return first.length > 60 ? `${first.slice(0, 57).trimEnd()}...` : first || "Depop listing";
 }
 
 // ---------- the site (tests point it at a local fixture server) ----------
@@ -335,7 +342,7 @@ async function present(page: any, selector: string, waitMs = 0): Promise<boolean
 /** What the page-side Post checks need: the Post selectors and the fields that identify the sell form. */
 function postSelectors() {
   const S = DEPOP.selectors;
-  return { primary: S.submit, fallback: S.submitFallback, field: `${S.title}, ${S.price}` };
+  return { primary: S.submit, fallback: S.submitFallback, field: `${S.description}, ${S.price}` };
 }
 
 /** Post is present: its testid, or a submit button inside the sell form (never another form's, e.g. a header search). */
@@ -519,7 +526,6 @@ export async function fillDepopForm(page: any, listing: ListingDraft, photoPaths
   if (photoPaths.length > photos.length) notes.push(`Only the first ${DEPOP.maxPhotos} of ${photoPaths.length} photos were added.`);
   await page.locator(S.photos).first().setInputFiles(photos);
 
-  await page.locator(S.title).first().fill(listing.title);
   await page.locator(S.description).first().fill(listing.description);
   await page.locator(S.price).first().fill(String(listing.price));
 
@@ -579,7 +585,7 @@ export async function fillDepopForm(page: any, listing: ListingDraft, photoPaths
 async function readEdits(page: any): Promise<Record<string, string>> {
   const S = DEPOP.selectors;
   const out: Record<string, string> = {};
-  for (const f of ["title", "description", "price"] as const) {
+  for (const f of ["description", "price"] as const) {
     out[f] = await page.locator(S[f]).first().inputValue({ timeout: 1_000 });
   }
   return out;
@@ -643,7 +649,7 @@ export function lazyDepopSession(
           // No tab was filled, so Depop is plainly not posted (2026-11-28).
           return { status: "not_posted", message: `Depop session didn't start: ${e instanceof Error ? e.message : String(e)}${hint}` };
         }
-        return s.forItem({ ...ctx, label: listing.title }).fill(platform, listing, photoPaths);
+        return s.forItem({ ...ctx, label: listingLabel(listing) }).fill(platform, listing, photoPaths);
       },
     },
     close: async () => {
@@ -987,7 +993,7 @@ export async function openDepopSession(opts: DepopSessionOptions = {}): Promise<
 
   return {
     forItem,
-    fill: (platform, listing, photoPaths) => forItem({ label: listing.title }).fill(platform, listing, photoPaths),
+    fill: (platform, listing, photoPaths) => forItem({ label: listingLabel(listing) }).fill(platform, listing, photoPaths),
     haltReason: () => halted,
     orphansClosed,
     chrome,

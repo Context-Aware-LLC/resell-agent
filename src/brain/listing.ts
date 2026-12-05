@@ -10,14 +10,15 @@ const VOICE: Record<Platform, string> = {
     "Poshmark: warmer, social tone. Shorter title. Description can use a couple of tasteful emojis, " +
     "mention styling, still states condition and flaws honestly.",
   depop:
-    "Depop: casual and style-forward, but still honest. Keep the title search-friendly, " +
-    "mention fit, vibe, measurements, condition, and flaws plainly. Avoid hype or invented details.",
+    "Depop: casual and style-forward, but still honest. Depop has no title field: the description's " +
+    "opening words are what search sees, so lead with brand, item, color and size. " +
+    "Mention fit, vibe, measurements, condition, and flaws plainly. Avoid hype or invented details.",
 };
 
 const SYSTEM = `You write second-hand resale listings. Given item attributes and a target price,
 write a listing for the requested platform. State condition and flaws honestly.
-Never invent details not present in the attributes.
-Reply with ONLY JSON: { "title": string, "description": string }`;
+Never invent details not present in the attributes. Reply with ONLY the JSON the user message asks for.`;
+const REPLY = `Reply with ONLY JSON: { "title": string, "description": string }`;
 
 /** Cuts at the last sentence or paragraph end that fits; a hard cut only when there is none. */
 export function fitDescription(text: string, limit: number): string {
@@ -42,7 +43,8 @@ or bullets of your own. Budgets are hard limits:
 - "details": up to 4 short facts, each at most 70 characters (material, measurements, retail).
 - "flaws": one line per flaw in the attributes, each at most 90 characters. Never drop a flaw.
 - "closing": one sentence, at most 140 characters (who it suits, ask for more photos).
-Reply with ONLY JSON: { "title": string, "summary": string, "details": string[], "flaws": string[], "closing": string }`;
+Depop has no title field, so write no title.
+Reply with ONLY JSON: { "summary": string, "details": string[], "flaws": string[], "closing": string }`;
 
 /**
  * Lays the parts out under the limit. Over it, the closing goes first, then details from the
@@ -65,11 +67,10 @@ export function renderDescription(parts: DescriptionParts, limit: number): strin
   return fitDescription(text, limit);
 }
 
-function readParts(raw: string): { title: string; parts: DescriptionParts } {
-  const r = parseJson<Partial<DescriptionParts> & { title?: string; description?: string }>(raw);
+function readParts(raw: string): { parts: DescriptionParts } {
+  const r = parseJson<Partial<DescriptionParts> & { description?: string }>(raw);
   const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "") : []);
   return {
-    title: r.title ?? "",
     // A reply in the old free-form shape still works: its description stands in as the summary.
     parts: { summary: r.summary ?? r.description ?? "", details: list(r.details), flaws: list(r.flaws), closing: r.closing ?? "" },
   };
@@ -85,7 +86,7 @@ async function generateTemplated(attrs: ItemAttributes, price: PriceSuggestion, 
     },
   ];
   const raw = await ask(system, messages, 2500);
-  let { title, parts } = readParts(raw);
+  let { parts } = readParts(raw);
   const length = renderDescription(parts, Number.MAX_SAFE_INTEGER).length;
   if (length > limit) {
     // One rewrite before anything is dropped: dropping loses details, which a rewrite can keep.
@@ -104,7 +105,7 @@ async function generateTemplated(attrs: ItemAttributes, price: PriceSuggestion, 
     const again = readParts(retry);
     if (again.parts.summary) parts = again.parts;
   }
-  return { title, description: renderDescription(parts, limit) };
+  return renderDescription(parts, limit);
 }
 
 export async function generateListing(
@@ -119,8 +120,8 @@ export async function generateListing(
     ? SYSTEM + "\nFor footwear, omit estimated overall dimensions from the title and description. Keep the known shoe size."
     : SYSTEM;
   if (platform === "depop" && limit) {
-    const { title, description } = await generateTemplated(listingAttrs, price, limit, ask, system);
-    return { platform, title: title.slice(0, 120), description, price: price.suggested, condition: attrs.condition };
+    const description = await generateTemplated(listingAttrs, price, limit, ask, system);
+    return { platform, title: "", description, price: price.suggested, condition: attrs.condition };
   }
   const messages: Msg[] = [
     {
@@ -130,7 +131,7 @@ export async function generateListing(
         (limit ? ` The description must be at most ${limit} characters, spaces and line breaks included.` : "") +
         `\n\nAttributes: ${JSON.stringify(listingAttrs)}\n` +
         `Target price: ${price.suggested} ${price.currency}\n\n` +
-        `Write the listing as JSON.`,
+        `${REPLY}\nWrite the listing as JSON.`,
     },
   ];
   const raw = await ask(system, messages, 2500);

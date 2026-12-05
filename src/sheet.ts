@@ -1,5 +1,5 @@
 import { estimatedItemDimensions } from "./item-type.js";
-import type { DraftBundle, Platform } from "./types.js";
+import { HAS_TITLE, type DraftBundle, type Platform } from "./types.js";
 
 const PLATFORM_LABEL: Record<Platform, string> = {
   ebay: "eBay",
@@ -48,7 +48,7 @@ export function renderSheet(bundle: DraftBundle, photos: string[] = []): string 
 
   for (const l of listings) {
     out.push(`## ${PLATFORM_LABEL[l.platform]}`, "");
-    out.push(`**Title:** ${l.title}`);
+    if (HAS_TITLE[l.platform]) out.push(`**Title:** ${l.title}`);
     if (l.platform === "ebay") {
       if (l.categoryId) out.push(`**Category:** ${l.categoryId}`);
       if (l.packageWeightLb) out.push(`**Package weight:** ${l.packageWeightLb} lb (estimate; check on a scale)`);

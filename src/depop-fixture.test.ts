@@ -118,12 +118,13 @@ const options = (profileDir: string, extra: Partial<DepopSessionOptions> = {}): 
 });
 
 const field = (value: string | null) => ({ value, mapped: value !== null });
-function listing(title: string, fields: Partial<Record<keyof DepopFields, string | null>>): ListingDraft {
+/** Depop drafts carry no title (the form has none); `name` only seeds the description. */
+function listing(name: string, fields: Partial<Record<keyof DepopFields, string | null>>): ListingDraft {
   const all = { category: null, size: null, brand: null, condition: null, color: null, shipping: null, ...fields };
   return {
     platform: "depop",
-    title,
-    description: `${title}, described.`,
+    title: "",
+    description: `${name}, described.`,
     price: 42,
     condition: "good",
     marketFields: { depop: Object.fromEntries(Object.entries(all).map(([k, v]) => [k, field(v)])) as DepopFields },
@@ -176,7 +177,6 @@ try {
   const itemDir = join(work, "item-trainers", ".resell");
   const p1 = s.forItem({ label: "Trainers item", logDir: itemDir }).fill("depop", trainers("Trainers item"), photos);
   const t1 = await filledTab(sam, "Trainers item");
-  assert.strictEqual(await val(t1, "#title"), "Trainers item");
   assert.strictEqual(await val(t1, "#description"), "Trainers item, described.");
   assert.strictEqual(await val(t1, "#price"), "42");
   assert.strictEqual((await text(t1, '[data-testid="category__select"]')).trim(), "Menswear > Footwear > Trainers");
