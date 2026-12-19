@@ -1,13 +1,15 @@
 import { cfg } from "../config.js";
+import { uploadEbayImages } from "./media.js";
 import { checkedAspects, ebayFetch } from "./sell.js";
 import { conformAspects, getAspectSpecs } from "./taxonomy.js";
 import type { ListingDraft } from "../types.js";
 
 // Revises a live listing in place. eBay lets an Inventory API listing be changed only through the
 // Inventory API, and both update calls replace the whole record. So each starts from eBay's current
-// record and changes only the chosen fields: photos, policies and everything else stay as they are.
+// record and changes only the chosen fields: policies and everything else stay as they are.
 
 export const REVISE_FIELDS = {
+  photos: "Photos",
   title: "Title",
   description: "Description",
   price: "Price",
@@ -16,6 +18,12 @@ export const REVISE_FIELDS = {
   itemSpecifics: "Item specifics",
 } as const;
 export type ReviseField = keyof typeof REVISE_FIELDS;
+
+/** The draft's photo files now, and the ones eBay was last sent (unset until the photos are edited). */
+export interface RevisePhotos {
+  current: string[];
+  sent?: string[];
+}
 
 /** One field where the draft differs from the live listing, as display text. */
 export interface ReviseChange {
@@ -62,11 +70,16 @@ function liveWeightLb(item: Json): number | undefined {
   return perUnit && Number.isFinite(Number(weight.value)) ? Math.round(Number(weight.value) * perUnit * 100) / 100 : undefined;
 }
 
-function diff(live: Live, draft: ListingDraft, aspects: Aspects | undefined): ReviseChange[] {
+const photoCount = (n: number) => `${n} photo${n === 1 ? "" : "s"}`;
+
+function diff(live: Live, draft: ListingDraft, aspects: Aspects | undefined, photos: RevisePhotos | undefined): ReviseChange[] {
   const changes: ReviseChange[] = [];
   const add = (field: ReviseField, was: string, now: string) => changes.push({ field, label: REVISE_FIELDS[field], live: was, draft: now });
   const product: Json = live.item.product ?? {};
 
+  if (photos?.sent && photos.current.length && JSON.stringify(photos.current) !== JSON.stringify(photos.sent)) {
+    add("photos", photoCount(product.imageUrls?.length ?? 0), `${photoCount(photos.current.length)}, as shown under Photos (replaces the set on eBay)`);
+  }
   if (!sameText(product.title ?? "", draft.title)) add("title", product.title ?? "", draft.title);
   const description = live.offer.listingDescription ?? product.description ?? "";
   if (!sameText(description, draft.description)) add("description", description, draft.description);
@@ -88,7 +101,7 @@ function diff(live: Live, draft: ListingDraft, aspects: Aspects | undefined): Re
 }
 
 /** Where the draft differs from what is live on eBay now. Changes nothing. */
-export async function previewRevision(draft: ListingDraft, offerId: string): Promise<ReviseChange[]> {
+export async function previewRevision(draft: ListingDraft, offerId: string, photos?: RevisePhotos): Promise<ReviseChange[]> {
   const live = await readLive(offerId);
   let aspects = draft.itemSpecifics;
   if (aspects) {
@@ -99,14 +112,15 @@ export async function previewRevision(draft: ListingDraft, offerId: string): Pro
       console.warn(`aspect check failed, comparing item specifics as drafted: ${String(e)}`);
     }
   }
-  return diff(live, draft, aspects);
+  return diff(live, draft, aspects, photos);
 }
 
 /** Sends the chosen fields that differ to the live listing. Safe to repeat: it compares again each time. */
 export async function reviseListing(
   draft: ListingDraft,
   offerId: string,
-  fields: ReviseField[]
+  fields: ReviseField[],
+  photos?: RevisePhotos
 ): Promise<{ listingId: string; updated: ReviseField[] }> {
   const live = await readLive(offerId);
   const chosen = new Set(fields);
@@ -114,13 +128,16 @@ export async function reviseListing(
   const aspects = chosen.has("itemSpecifics") && draft.itemSpecifics
     ? await checkedAspects(draft.itemSpecifics, categoryId)
     : undefined;
-  const updated = diff(live, draft, aspects).map((c) => c.field).filter((f) => chosen.has(f));
+  const updated = diff(live, draft, aspects, photos).map((c) => c.field).filter((f) => chosen.has(f));
   const has = (field: ReviseField) => updated.includes(field);
   if (has("title") && draft.title.length > EBAY_TITLE_MAX) {
     throw new Error(`eBay titles can be at most ${EBAY_TITLE_MAX} characters; this one is ${draft.title.length}.`);
   }
   // A new category can require specifics the listing lacks. Stop before either call goes out.
   if (has("categoryId") && !aspects) await checkedAspects(live.item.product?.aspects, categoryId);
+
+  // Uploaded only once the checks pass; eBay drops uploads no listing uses.
+  const imageUrls = has("photos") ? await uploadEbayImages(photos!.current) : undefined;
 
   // The item goes first: a new category may need the new specifics in place.
   const itemFields = updated.filter((f) => f !== "price" && f !== "categoryId");
@@ -135,6 +152,7 @@ export async function reviseListing(
           : {}),
         product: {
           ...item.product,
+          ...(imageUrls ? { imageUrls } : {}),
           ...(has("title") ? { title: draft.title } : {}),
           ...(has("description") ? { description: draft.description } : {}),
           ...(has("itemSpecifics") ? { aspects } : {}),

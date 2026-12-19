@@ -319,8 +319,9 @@ to the listing). **Open** loads a draft back into the review view to edit and
 publish; it keeps its draft ID, so its eBay SKU is unchanged and a published
 market is not posted twice. A draft already live on eBay has an **Update eBay listing**
 button on its eBay card: it compares the draft with the live listing, shows each
-difference, and sends only the ones you leave ticked (title, description, price,
-category, weight, item specifics). Photos, policies and the listing URL stay the same.
+difference, and sends only the ones you leave ticked (photos, title, description,
+price, category, weight, item specifics). Policies and the listing URL stay the same.
+Add, remove and reorder a draft's photos in its **Photos** section; the first is the cover.
 eBay allows this only through the API; its own site refuses to edit these listings.
 eBay item specifics are editable there (add, change
 or remove a name and value) and save to the draft. A Depop listing lists the

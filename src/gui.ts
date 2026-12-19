@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
-import { join, resolve, sep } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { buildConsentUrl, exchangeCode } from "./ebay/auth.js";
 import { isReviseField, previewRevision, REVISE_FIELDS, reviseBlocked, reviseListing } from "./ebay/revise.js";
@@ -45,6 +45,8 @@ interface DraftRecord {
   publishResults: PlatformPublishResult[];
   ebay?: EbayPublishSettings;
   guiSkuPrefix?: string;
+  /** The photo files eBay's listing was made or last updated with. Unset until the photos are edited. */
+  ebayPhotos?: string[];
 }
 
 const drafts = new Map<string, DraftRecord>();
@@ -369,6 +371,9 @@ function renderPage(boot: GuiBootState): string {
     .mark-row input { flex: 1 1 14rem; }
     .card-mark { margin-top: 0.75rem; }
     .card-mark[hidden] { display: none; }
+    .draft-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0.75rem; margin: 0.75rem 0; }
+    .draft-photos .photo-tools { display: flex; gap: 0.3rem; padding: 0.4rem; }
+    .draft-photos .photo-tools button { flex: 1 1 auto; padding: 0.35rem 0.4rem; background: var(--paper, #fff); }
     .update-change { margin-top: 0.75rem; }
     .update-change label { display: flex; align-items: center; gap: 0.5rem; }
     .update-change input { width: auto; }
@@ -556,6 +561,12 @@ function renderPage(boot: GuiBootState): string {
         <h2>Review and publish</h2>
         <div id="draft-meta"></div>
         <div id="copy-mode-note" class="form-note copy-mode-note" hidden><strong>Copy/paste mode.</strong> eBay was not selected, so no eBay credentials or eBay comps were used. Set a price manually if needed, then use each platform's <strong>Copy listing</strong> button to paste the title, description, price, and condition into its marketplace.</div>
+        <section style="margin:1rem 0;">
+          <h3>Photos</h3>
+          <p class="muted">The first photo is the cover. If this item is already on eBay, changes here reach it when you use <strong>Update eBay listing</strong>.</p>
+          <div id="draft-photos" class="draft-photos"></div>
+          <label>Add photos<input id="add-photos" type="file" accept="image/jpeg,image/png,image/webp" multiple /></label>
+        </section>
         <div id="listing-cards" class="listing-grid"></div>
         <section id="ebay-section" class="form-note" hidden>
           <h3>eBay publish settings</h3>
@@ -695,8 +706,10 @@ function serializedRecord(record: DraftRecord): Record<string, unknown> {
       attributes: { ...record.draft.attributes, dimensions: estimatedItemDimensions(record.draft.attributes) },
     },
     photos: record.photos.map((photo, index) => ({
+      id: basename(photo.path),
       name: photo.name,
-      url: `/api/draft/${record.draftId}/photo/${index}`,
+      // The file name in the URL makes a moved photo a new address, so no stale image shows.
+      url: `/api/draft/${record.draftId}/photo/${index}?v=${encodeURIComponent(basename(photo.path))}`,
     })),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -738,6 +751,7 @@ async function loadDraftRecords(): Promise<void> {
         publishResults: Array.isArray(metadata.publishResults) ? metadata.publishResults : [],
         ebay: metadata.ebay,
         guiSkuPrefix: metadata.guiSkuPrefix,
+        ...(Array.isArray(metadata.ebayPhotos) ? { ebayPhotos: metadata.ebayPhotos } : {}),
       };
       const present: UploadedPhoto[] = [];
       for (const photo of record.photos) {
@@ -1096,14 +1110,16 @@ async function handleEbayUpdate(req: IncomingMessage, draftId: string, res: Serv
   const listing = record.draft.listings.find((l) => l.platform === "ebay");
   if (blocked || !prior?.offerId || !listing) throw new HttpError(409, blocked ?? "This draft has no eBay listing to update.");
   if (fields === undefined) {
-    sendJson(res, 200, { changes: await previewRevision(listing, prior.offerId) });
+    sendJson(res, 200, { changes: await previewRevision(listing, prior.offerId, { current: record.photoPaths, sent: record.ebayPhotos }) });
     return;
   }
   if (activePublishes.has(draftId)) throw new HttpError(409, "This draft is already being published or updated. Wait for that to finish.");
   activePublishes.add(draftId);
   try {
-    const { listingId, updated } = await reviseListing(listing, prior.offerId, fields);
+    const sending = [...record.photoPaths];
+    const { listingId, updated } = await reviseListing(listing, prior.offerId, fields, { current: sending, sent: record.ebayPhotos });
     if (updated.length) {
+      if (updated.includes("photos")) record.ebayPhotos = sending;
       const names = updated.map((f) => REVISE_FIELDS[f].toLowerCase()).join(", ");
       record.publishResults = mergePublishResults(record.publishResults, [
         { ...prior, message: `eBay listing ${listingId} updated: ${names}.` },
@@ -1182,6 +1198,77 @@ async function handleDeleteDraft(draftId: string, res: ServerResponse): Promise<
     throw error;
   }
   sendJson(res, 200, { deleted: draftId });
+}
+
+/** Stores an edited photo set. A draft already on eBay first notes which photos eBay has, so the change can be seen and sent. */
+async function setPhotos(record: DraftRecord, photos: UploadedPhoto[]): Promise<void> {
+  const onEbay = record.publishResults.some((r) => r.platform === "ebay" && (r.status === "published" || r.status === "unknown"));
+  if (onEbay) record.ebayPhotos ??= record.photoPaths;
+  record.photos = photos;
+  record.photoPaths = photos.map((photo) => photo.path);
+  record.updatedAt = new Date().toISOString();
+  await persistDraft(record);
+}
+
+function assertPhotosEditable(draftId: string): void {
+  if (activePublishes.has(draftId)) throw new HttpError(409, "This draft is being published or updated. Change its photos once that finishes.");
+}
+
+/** Adds photos to the end of a stored draft. */
+async function handleAddPhotos(req: IncomingMessage, draftId: string, res: ServerResponse): Promise<void> {
+  const record = await draftIdToRecord(draftId);
+  if (!record) {
+    sendJson(res, 404, { error: "Draft not found or expired." });
+    return;
+  }
+  const form = await parseFormData(req);
+  const files = form.getAll("photos").filter((value): value is File => value instanceof File);
+  if (!files.length) throw new HttpError(400, "Choose at least one photo to add.");
+  const checkCount = () => {
+    if (record.photos.length + files.length > GUI_MAX_PHOTO_COUNT) {
+      throw new HttpError(413, `A draft holds at most ${GUI_MAX_PHOTO_COUNT} photos; this one has ${record.photos.length}. Remove some first.`);
+    }
+  };
+  assertPhotosEditable(draftId);
+  checkCount();
+  const dir = await ensureDraftDir(draftId);
+  const added: UploadedPhoto[] = [];
+  try {
+    for (const [i, file] of files.entries()) added.push(await savePhoto(file, dir, record.photos.length + i));
+    let total = 0;
+    for (const photo of [...record.photos, ...added]) total += (await stat(photo.path)).size;
+    if (total > GUI_MAX_TOTAL_PHOTO_BYTES) throw new HttpError(413, "The draft's photos exceed the total size limit.");
+    // Saving takes a moment; check again against whatever happened meanwhile.
+    assertPhotosEditable(draftId);
+    checkCount();
+  } catch (error) {
+    for (const photo of added) await rm(photo.path, { force: true });
+    throw error;
+  }
+  await setPhotos(record, [...record.photos, ...added]);
+  sendJson(res, 200, serializedRecord(record));
+}
+
+/** Reorders a draft's photos; one left out of `order` is removed from the draft (its file stays in the draft's folder). */
+async function handlePhotoOrder(req: IncomingMessage, draftId: string, res: ServerResponse): Promise<void> {
+  const body = await parseJsonBody(req);
+  const record = await draftIdToRecord(draftId);
+  if (!record) {
+    sendJson(res, 404, { error: "Draft not found or expired." });
+    return;
+  }
+  const order: unknown = body.order;
+  if (!Array.isArray(order) || new Set(order).size !== order.length) throw new HttpError(400, "order must list each photo id once.");
+  if (!order.length) throw new HttpError(400, "A draft needs at least one photo. Add the new one before removing this one.");
+  const byId = new Map(record.photos.map((photo) => [basename(photo.path), photo]));
+  const photos = order.map((id) => {
+    const photo = byId.get(id);
+    if (!photo) throw new HttpError(400, "That photo is no longer in this draft. Reopen the draft and try again.");
+    return photo;
+  });
+  assertPhotosEditable(draftId);
+  await setPhotos(record, photos);
+  sendJson(res, 200, serializedRecord(record));
 }
 
 async function handleDraftPhoto(res: ServerResponse, draftId: string, indexStr: string): Promise<void> {
@@ -1383,6 +1470,14 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
         }
         if (parts.length === 4 && parts[3] === "ebay-update" && method === "POST") {
           await handleEbayUpdate(req, draftId, res);
+          return;
+        }
+        if (parts.length === 4 && parts[3] === "photos" && method === "POST") {
+          await handleAddPhotos(req, draftId, res);
+          return;
+        }
+        if (parts.length === 4 && parts[3] === "photos" && method === "PATCH") {
+          await handlePhotoOrder(req, draftId, res);
           return;
         }
         if (parts.length === 5 && parts[3] === "photo" && method === "GET") {

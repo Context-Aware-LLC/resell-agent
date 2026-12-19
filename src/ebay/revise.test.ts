@@ -42,11 +42,13 @@ let offer: any;
 let item: any;
 let puts: { path: string; body: any }[] = [];
 let failOffer = false;
+let uploads = 0;
 function reset(): void {
   offer = liveOffer();
   item = liveItem();
   puts = [];
   failOffer = false;
+  uploads = 0;
 }
 globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
   const url = String(input);
@@ -58,6 +60,10 @@ globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => 
       { localizedAspectName: "EU Shoe Size", aspectConstraint: { aspectMode: "FREE_TEXT" }, aspectValues: [{ localizedValue: "36" }] },
       ...(url.endsWith("category_id=777") ? [{ localizedAspectName: "Heel Height", aspectConstraint: { aspectRequired: true } }] : []),
     ] });
+  }
+  if (url.endsWith("/create_image_from_file")) {
+    uploads++;
+    return Response.json({ imageUrl: `https://i.ebayimg.com/new-${uploads}.jpg` }, { status: 201 });
   }
   const path = url.replace(/^https:\/\/[^/]+\/sell\/inventory\/v1/, "");
   if ((init.method ?? "GET") === "GET") return Response.json(path.startsWith("/offer/") ? offer : item);
@@ -121,6 +127,22 @@ failOffer = true;
 await assert.rejects(reviseListing(edited, "o1", ["title", "price"]), /only part/);
 assert.equal(puts.length, 1);
 
+// Photos count as changed only against the set eBay was sent. A refused update uploads nothing.
+reset();
+const [a, b] = ["a.jpg", "b.jpg"].map((name) => join(dir, name));
+for (const path of [a, b]) writeFileSync(path, Buffer.from([0xff, 0xd8]));
+assert.deepEqual(await previewRevision(same, "o1", { current: [a, b] }), [], "never edited");
+assert.deepEqual(await previewRevision(same, "o1", { current: [a, b], sent: [a, b] }), []);
+const reordered = { current: [b, a], sent: [a, b] };
+assert.deepEqual((await previewRevision(same, "o1", reordered)).map((c) => [c.field, c.live]), [["photos", "1 photo"]]);
+await reviseListing({ ...same, price: 70 }, "o1", ["price"], reordered);
+await assert.rejects(reviseListing({ ...same, title: "x".repeat(81) }, "o1", ["title", "photos"], reordered), /80 characters/);
+assert.equal(uploads, 0);
+reset();
+assert.deepEqual((await reviseListing(same, "o1", ["photos"], reordered)).updated, ["photos"]);
+assert.deepEqual(puts.map((p) => p.path), ["/inventory_item/sku-1"]);
+assert.deepEqual(puts[0].body.product, { ...liveItem().product, imageUrls: ["https://i.ebayimg.com/new-1.jpg", "https://i.ebayimg.com/new-2.jpg"] });
+
 // A sandbox listing is never updated in production.
 assert.equal(reviseBlocked({ status: "published", offerId: "o1", env: "production" }), null);
 assert.match(reviseBlocked({ status: "published", offerId: "o1", env: "sandbox" })!, /sandbox/);
@@ -135,7 +157,9 @@ for (const id of [live, unposted]) {
   mkdirSync(join(dir, id));
   const at = new Date().toISOString();
   const publishResults = id === live ? [{ platform: "ebay", status: "published", message: "m", offerId: "o1", listingId: "L1", env: "production" }] : [];
-  writeFileSync(join(dir, id, "draft.json"), JSON.stringify({ draftId: id, draft: { attributes: {}, listings: [{ ...same, price: 70 }] }, photos: [], createdAt: at, updatedAt: at, publishResults }));
+  const photos = ["one.jpg", "two.jpg"].map((name) => ({ name, path: join(dir, id, name), mimeType: "image/jpeg" }));
+  for (const photo of photos) writeFileSync(photo.path, Buffer.from([0xff, 0xd8]));
+  writeFileSync(join(dir, id, "draft.json"), JSON.stringify({ draftId: id, draft: { attributes: {}, listings: [{ ...same, price: 70 }] }, photos, createdAt: at, updatedAt: at, publishResults }));
 }
 const handle = await startGui(0);
 try {
@@ -153,6 +177,33 @@ try {
   assert.equal(puts.length, 1);
   const saved = JSON.parse(readFileSync(join(dir, live, "draft.json"), "utf8")).publishResults[0];
   assert.deepEqual(saved, { platform: "ebay", status: "published", message: "eBay listing L1 updated: price.", offerId: "o1", listingId: "L1", env: "production" });
+
+  // Photos: add one, make it the cover, drop another, send, and the set counts as sent.
+  puts = [];
+  const photosUrl = (id: string) => `${handle.url}/api/draft/${id}/photos`;
+  const order = (id: string, ids: unknown) => fetch(photosUrl(id), { method: "PATCH", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify({ order: ids }) });
+  const png = await (await import("sharp")).default({ create: { width: 8, height: 8, channels: 3, background: "red" } }).png().toBuffer();
+  const add = (id: string, count: number) => {
+    const form = new FormData();
+    for (let i = 0; i < count; i++) form.append("photos", new File([new Uint8Array(png)], "new.png", { type: "image/png" }));
+    return fetch(photosUrl(id), { method: "POST", headers: { Cookie: cookie }, body: form });
+  };
+  res = await add(live, 1);
+  assert.equal(res.status, 200);
+  const ids = ((await res.json()) as any).photos.map((p: any) => p.id);
+  assert.equal(ids.length, 3);
+  for (const bad of [[], [ids[0], ids[0]], ["../draft.json"], "x"]) assert.equal((await order(live, bad)).status, 400);
+  assert.equal((await add(live, 10)).status, 413);
+  res = await order(live, [ids[2], ids[0]]);
+  assert.deepEqual(((await res.json()) as any).photos.map((p: any) => p.id), [ids[2], ids[0]]);
+  assert.deepEqual(((await (await post(live, {})).json()) as any).changes.map((c: any) => c.field), ["photos", "price"]);
+  res = await post(live, { fields: ["photos"] });
+  assert.deepEqual(((await res.json()) as any).updated, ["photos"]);
+  assert.equal(puts[0].body.product.imageUrls.length, 2);
+  assert.deepEqual(((await (await post(live, {})).json()) as any).changes.map((c: any) => c.field), ["price"]);
+  // A draft that isn't on eBay keeps no record of sent photos.
+  assert.equal((await order(unposted, ["two.jpg", "one.jpg"])).status, 200);
+  assert.equal(JSON.parse(readFileSync(join(dir, unposted, "draft.json"), "utf8")).ebayPhotos, undefined);
 } finally {
   await handle.close();
   await rm(dir, { recursive: true, force: true });
