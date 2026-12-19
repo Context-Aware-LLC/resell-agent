@@ -317,7 +317,12 @@ The **Drafts** list shows every stored GUI draft, newest first, with its first
 photo, title, price, created time and each market's state (a published one links
 to the listing). **Open** loads a draft back into the review view to edit and
 publish; it keeps its draft ID, so its eBay SKU is unchanged and a published
-market is not posted twice. eBay item specifics are editable there (add, change
+market is not posted twice. A draft already live on eBay has an **Update eBay listing**
+button on its eBay card: it compares the draft with the live listing, shows each
+difference, and sends only the ones you leave ticked (title, description, price,
+category, weight, item specifics). Photos, policies and the listing URL stay the same.
+eBay allows this only through the API; its own site refuses to edit these listings.
+eBay item specifics are editable there (add, change
 or remove a name and value) and save to the draft. A Depop listing lists the
 fields the tool could not map, to fill in yourself. **Delete** removes the
 draft's folder after a confirm; deleting a draft never ends its eBay listing.
@@ -575,6 +580,7 @@ src/
     taxonomy.ts     category suggestion + required aspects
     media.ts        local photos -> eBay Media API image URLs
     sell.ts         inventory item -> offer -> publish
+    revise.ts       compare a draft with its live listing, update the chosen fields
 ```
 
 ## Roadmap

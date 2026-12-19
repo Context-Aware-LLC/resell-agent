@@ -58,7 +58,7 @@ async function ebayConditionEnum(condition: ListingDraft["condition"], categoryI
   return CONDITION_ENUM[id ?? GENERAL_CONDITION[condition]];
 }
 
-async function ebayFetch(path: string, init: RequestInit) {
+export async function ebayFetch(path: string, init: RequestInit) {
   const token = await getUserToken();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 60_000);
@@ -153,6 +153,29 @@ export async function offerStock(offerId: string): Promise<"active" | "sold" | "
   return "active";
 }
 
+/**
+ * Item specifics snapped to the category's current value lists (drafts made earlier may hold
+ * values eBay now rejects: "EU 37.5" for "37.5"). Throws if one eBay requires is missing.
+ */
+export async function checkedAspects(
+  specifics: Record<string, string[]> | undefined,
+  categoryId: string
+): Promise<Record<string, string[]> | undefined> {
+  let specs: Awaited<ReturnType<typeof getAspectSpecs>>;
+  try {
+    specs = await getAspectSpecs(categoryId);
+  } catch (e) {
+    console.warn(`aspect check failed, sending item specifics as drafted: ${String(e)}`);
+    return specifics;
+  }
+  const aspects = conformAspects(specifics ?? {}, specs);
+  const missing = specs.filter((s) => s.required && !aspects[s.name]?.length).map((s) => s.name);
+  if (missing.length) {
+    throw new Error(`eBay requires these item specifics for category ${categoryId}: ${missing.join(", ")}. Add them to the draft, then try again.`);
+  }
+  return Object.keys(aspects).length ? aspects : undefined;
+}
+
 // Three-step publish: inventory item -> offer -> publish.
 // Assumes you have already created business policies and a merchant location
 // (one-time setup via the Account API or Seller Hub). See README.
@@ -174,24 +197,8 @@ export async function publishListing(
   }
   const resumeOfferId = unpublished[0]?.offerId;
 
-  // Snap item specifics to the category's current value lists (drafts made
-  // earlier may hold values eBay now rejects: "EU 37.5" for "37.5"), and stop
-  // before anything reaches eBay if a required one is missing.
-  let aspects = draft.itemSpecifics;
-  let specs: Awaited<ReturnType<typeof getAspectSpecs>> | null = null;
-  try {
-    specs = await getAspectSpecs(opts.categoryId);
-  } catch (e) {
-    console.warn(`aspect check failed, sending item specifics as drafted: ${String(e)}`);
-  }
-  if (specs) {
-    aspects = conformAspects(aspects ?? {}, specs);
-    const missing = specs.filter((s) => s.required && !aspects?.[s.name]?.length).map((s) => s.name);
-    if (missing.length) {
-      throw new Error(`eBay requires these item specifics for category ${opts.categoryId}: ${missing.join(", ")}. Add them to the draft, then publish again.`);
-    }
-    if (!Object.keys(aspects).length) aspects = undefined;
-  }
+  // Stops before anything reaches eBay if a required specific is missing.
+  const aspects = await checkedAspects(draft.itemSpecifics, opts.categoryId);
 
   // Upload only once we know a listing will be made; unused eBay images expire.
   const imageUrls = opts.imageUrls.length

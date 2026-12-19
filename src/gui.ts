@@ -4,6 +4,7 @@ import { chmod, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile 
 import { join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { buildConsentUrl, exchangeCode } from "./ebay/auth.js";
+import { isReviseField, previewRevision, REVISE_FIELDS, reviseBlocked, reviseListing } from "./ebay/revise.js";
 import { buildDraft } from "./pipeline.js";
 import {
   isBrowserMarket,
@@ -368,6 +369,10 @@ function renderPage(boot: GuiBootState): string {
     .mark-row input { flex: 1 1 14rem; }
     .card-mark { margin-top: 0.75rem; }
     .card-mark[hidden] { display: none; }
+    .update-change { margin-top: 0.75rem; }
+    .update-change label { display: flex; align-items: center; gap: 0.5rem; }
+    .update-change input { width: auto; }
+    .update-value { margin: 0.3rem 0 0; max-height: 9rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; }
     .publish-status[data-kind="filling"] { border-color: var(--red); color: var(--red); }
     .drafts-layout { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: clamp(1rem, 2vw, 1.5rem); align-items: start; margin-top: clamp(1rem, 2vw, 1.5rem); }
     .drafts-filters { display: grid; gap: 1rem; position: sticky; top: 5.6rem; }
@@ -1070,6 +1075,48 @@ async function handlePublish(req: IncomingMessage, boot: GuiBootState, res: Serv
   }
 }
 
+/**
+ * Updates a published draft's live eBay listing. Without `fields` it only reports where the saved
+ * draft differs from eBay; with them it sends those fields.
+ */
+async function handleEbayUpdate(req: IncomingMessage, draftId: string, res: ServerResponse): Promise<void> {
+  const body = await parseJsonBody(req);
+  const record = await draftIdToRecord(draftId);
+  if (!record) {
+    sendJson(res, 404, { error: "Draft not found or expired." });
+    return;
+  }
+  const fields: unknown = body.fields;
+  if (fields !== undefined && (!Array.isArray(fields) || !fields.length || !fields.every(isReviseField))) {
+    throw new HttpError(400, "Choose at least one valid field to update.");
+  }
+  applyGuiRuntimeSettings(body.settings);
+  const prior = record.publishResults.find((r) => r.platform === "ebay");
+  const blocked = reviseBlocked(prior);
+  const listing = record.draft.listings.find((l) => l.platform === "ebay");
+  if (blocked || !prior?.offerId || !listing) throw new HttpError(409, blocked ?? "This draft has no eBay listing to update.");
+  if (fields === undefined) {
+    sendJson(res, 200, { changes: await previewRevision(listing, prior.offerId) });
+    return;
+  }
+  if (activePublishes.has(draftId)) throw new HttpError(409, "This draft is already being published or updated. Wait for that to finish.");
+  activePublishes.add(draftId);
+  try {
+    const { listingId, updated } = await reviseListing(listing, prior.offerId, fields);
+    if (updated.length) {
+      const names = updated.map((f) => REVISE_FIELDS[f].toLowerCase()).join(", ");
+      record.publishResults = mergePublishResults(record.publishResults, [
+        { ...prior, message: `eBay listing ${listingId} updated: ${names}.` },
+      ]);
+      record.updatedAt = new Date().toISOString();
+      await persistDraft(record);
+    }
+    sendJson(res, 200, { updated, publishResults: record.publishResults });
+  } finally {
+    activePublishes.delete(draftId);
+  }
+}
+
 /** Sam's hand resolution of a browser market on a GUI draft (O7): the CLI `mark` rules, on the stored record. */
 async function handleMark(req: IncomingMessage, draftId: string, res: ServerResponse): Promise<void> {
   const record = await draftIdToRecord(draftId);
@@ -1332,6 +1379,10 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
         }
         if (parts.length === 4 && parts[3] === "mark" && method === "POST") {
           await handleMark(req, draftId, res);
+          return;
+        }
+        if (parts.length === 4 && parts[3] === "ebay-update" && method === "POST") {
+          await handleEbayUpdate(req, draftId, res);
           return;
         }
         if (parts.length === 5 && parts[3] === "photo" && method === "GET") {
