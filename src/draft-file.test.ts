@@ -71,7 +71,7 @@ const saved = readDraftFile(path);
 const savedStatus = (s: typeof saved) => ["ebay", "poshmark", "depop"].map((p) => s.publishResults.find((r) => r.platform === p)?.status);
 assert.deepStrictEqual(savedStatus(saved), ["published", "not_posted", "unknown"]);
 assert.strictEqual(saved.ebay?.merchantLocationKey, "loc", "eBay settings persist for retries");
-assert.match(saved.publishResults.find((r) => r.platform === "poshmark")!.message, /Poshmark assisted fill isn't built yet/);
+assert.match(saved.publishResults.find((r) => r.platform === "poshmark")!.message, /Poshmark doesn't allow automated posting/);
 assert.deepStrictEqual(calls.slice(1), ["depop"], "Poshmark never reaches the session");
 const sku = calls[0];
 

@@ -323,6 +323,9 @@ difference, and sends only the ones you leave ticked (photos, title, description
 price, category, weight, item specifics). Policies and the listing URL stay the same.
 Add, remove and reorder a draft's photos in its **Photos** section; the first is the cover.
 eBay allows this only through the API; its own site refuses to edit these listings.
+Poshmark and Depop cards have **Post it yourself** buttons: open the sell page, open a
+folder of the draft's photos numbered in order, and copy each form field (Poshmark prices
+are rounded to whole dollars). Poshmark's rules bar automation, so nothing there is automatic.
 eBay item specifics are editable there (add, change
 or remove a name and value) and save to the draft. A Depop listing lists the
 fields the tool could not map, to fill in yourself. **Delete** removes the

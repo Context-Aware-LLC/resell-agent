@@ -66,7 +66,7 @@ assert.deepEqual(calls, ["ebay:ebay:57988", "browser:depop:depop"]);
 assert.equal(result.results.length, 3);
 assert.equal(result.results[0].status, "published");
 assert.equal(result.results[1].status, "not_posted");
-assert.match(result.results[1].message, /Poshmark assisted fill isn't built yet; use Copy listing/);
+assert.match(result.results[1].message, /Poshmark doesn't allow automated posting; post it by hand/);
 assert.equal(result.results[2].status, "published");
 
 // F4: no session, no browser. A leftover ENABLE_BROWSER_AUTOMATION / *_BROWSER_FLOW is ignored (S9).

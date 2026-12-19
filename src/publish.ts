@@ -293,7 +293,7 @@ function notSent(platform: Platform, message: string): PlatformPublishResult {
 /** Depop through the runner's session; Poshmark has no fill script in this cut (D1). */
 async function browserResult(platform: BrowserMarket, listing: ListingDraft, photoPaths: string[], deps: PublishDeps): Promise<PlatformPublishResult> {
   if (platform === "poshmark") {
-    return notSent(platform, "Poshmark assisted fill isn't built yet; use Copy listing and post it by hand.");
+    return notSent(platform, "Poshmark doesn't allow automated posting; post it by hand with the copy buttons on its card.");
   }
   if (!deps.browserSession) {
     return notSent(platform, `${platform} fills run in a posting session: \`resell post-batch <dir> --markets depop\`, \`resell post\`, or the GUI.`);

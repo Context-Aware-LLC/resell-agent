@@ -84,4 +84,20 @@ return descriptionCount;`)() as (p: string, t: string) => string;
   assert.equal(rowMatches({ markets: [] }, [], ["other"]), true, "a row without a type counts as Other");
 }
 
+// Posting by hand: prices and fields in each market's own terms; a blank field gets no button.
+{
+  const helpers = new Function(`${source("function handPrice(")}\n${source("function handDetails(")}\nreturn { handPrice, handDetails };`)() as {
+    handPrice: (platform: string, price: unknown) => string;
+    handDetails: (listing: unknown, attributes: unknown) => string[][];
+  };
+  assert.equal(helpers.handPrice("poshmark", "38.24"), "38", "Poshmark takes whole dollars");
+  assert.equal(helpers.handPrice("depop", "38.24"), "38.24");
+  assert.equal(helpers.handPrice("depop", 85), "85");
+  assert.equal(helpers.handPrice("poshmark", 0), "");
+  const attributes = { brand: "Michael Kors", size: "6.5 M", color: null, category: "Heels", condition: "fair", originalRetail: 130 };
+  assert.deepEqual(helpers.handDetails({ platform: "poshmark" }, attributes), [["Category", "Heels"], ["Brand", "Michael Kors"], ["Size", "6.5 M"], ["Condition", "fair"], ["Original price", "130"]]);
+  const depop = { size: { value: "US 6.5", mapped: true }, brand: { value: null, mapped: false } };
+  assert.deepEqual(helpers.handDetails({ platform: "depop", marketFields: { depop } }, attributes), [["Category", "Heels"], ["Brand", "Michael Kors"], ["Size", "US 6.5"], ["Condition", "fair"]]);
+}
+
 console.log("gui-client ok");

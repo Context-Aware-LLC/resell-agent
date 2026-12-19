@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { chmod, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { buildConsentUrl, exchangeCode } from "./ebay/auth.js";
@@ -374,6 +375,13 @@ function renderPage(boot: GuiBootState): string {
     .draft-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0.75rem; margin: 0.75rem 0; }
     .draft-photos .photo-tools { display: flex; gap: 0.3rem; padding: 0.4rem; }
     .draft-photos .photo-tools button { flex: 1 1 auto; padding: 0.35rem 0.4rem; background: var(--paper, #fff); }
+    .hand-post { display: grid; gap: 0.65rem; margin-top: 0.9rem; padding-top: 0.9rem; border-top: 1px solid var(--line); }
+    .button-link { display: inline-block; padding: 0.55rem 0.75rem; border-radius: var(--radius); background: var(--aubergine); color: #fff; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; text-decoration: none; }
+    .hand-post button[data-copied] { color: var(--green); }
+    .hand-details { display: grid; gap: 0.4rem; margin: 0; }
+    .hand-details > div { display: grid; grid-template-columns: 5.5rem 1fr auto; gap: 0.5rem; align-items: center; }
+    .hand-details dt { color: var(--muted); font-size: 0.76rem; }
+    .hand-details dd { margin: 0; font-size: 0.88rem; overflow-wrap: anywhere; }
     .update-change { margin-top: 0.75rem; }
     .update-change label { display: flex; align-items: center; gap: 0.5rem; }
     .update-change input { width: auto; }
@@ -1271,6 +1279,42 @@ async function handlePhotoOrder(req: IncomingMessage, draftId: string, res: Serv
   sendJson(res, 200, serializedRecord(record));
 }
 
+/** Shows a folder in the system file manager. An object so tests can swap it. */
+export const folderOpener = {
+  open(dir: string): Promise<void> {
+    const command = process.platform === "win32" ? "explorer.exe" : process.platform === "darwin" ? "open" : "xdg-open";
+    return new Promise((done, fail) => {
+      const child = spawn(command, [dir], { detached: true, stdio: "ignore" });
+      child.once("error", fail);
+      // Explorer exits 1 even when the folder opens, so only a failure to start counts.
+      child.once("spawn", () => {
+        child.unref();
+        done();
+      });
+    });
+  },
+};
+
+/** Copies the draft's current photos, numbered in listing order, into one folder and opens it for posting by hand. */
+async function handleOpenPhotos(req: IncomingMessage, draftId: string, res: ServerResponse): Promise<void> {
+  await parseJsonBody(req);
+  if (process.env.GUI_ALLOW_REMOTE?.trim() === "1") throw new HttpError(409, "The folder would open on the computer running the app, so this is off when remote access is on.");
+  const record = await draftIdToRecord(draftId);
+  if (!record) {
+    sendJson(res, 404, { error: "Draft not found or expired." });
+    return;
+  }
+  if (!record.photoPaths.length) throw new HttpError(409, "This draft has no photos.");
+  const paths = [...record.photoPaths];
+  const dir = join(await ensureDraftDir(draftId), "photos-to-post");
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  // Emptied, not deleted: the folder may still be open in a window from last time.
+  for (const name of await readdir(dir)) await rm(join(dir, name), { recursive: true, force: true });
+  for (const [i, path] of paths.entries()) await copyFile(path, join(dir, `${String(i + 1).padStart(2, "0")}.jpg`));
+  await folderOpener.open(resolve(dir));
+  sendJson(res, 200, { count: paths.length });
+}
+
 async function handleDraftPhoto(res: ServerResponse, draftId: string, indexStr: string): Promise<void> {
   const record = drafts.get(draftId);
   if (!record) {
@@ -1478,6 +1522,10 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
         }
         if (parts.length === 4 && parts[3] === "photos" && method === "PATCH") {
           await handlePhotoOrder(req, draftId, res);
+          return;
+        }
+        if (parts.length === 4 && parts[3] === "open-photos" && method === "POST") {
+          await handleOpenPhotos(req, draftId, res);
           return;
         }
         if (parts.length === 5 && parts[3] === "photo" && method === "GET") {

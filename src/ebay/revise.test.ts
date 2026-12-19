@@ -1,6 +1,6 @@
 // Updating a live listing against a stubbed eBay. Run: npm test
 import assert from "node:assert";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,7 +16,7 @@ process.env.GUI_ALLOW_REMOTE = "";
 process.env.GUI_HOST = "";
 
 const { previewRevision, reviseListing, reviseBlocked } = await import("./revise.js");
-const { startGui } = await import("../gui.js");
+const { startGui, folderOpener } = await import("../gui.js");
 
 // The shapes eBay returned for a live listing, 2026-12-18.
 const liveOffer = () => ({
@@ -201,6 +201,17 @@ try {
   assert.deepEqual(((await res.json()) as any).updated, ["photos"]);
   assert.equal(puts[0].body.product.imageUrls.length, 2);
   assert.deepEqual(((await (await post(live, {})).json()) as any).changes.map((c: any) => c.field), ["price"]);
+  // The hand-posting folder holds the current photos in order, and nothing left from an earlier set.
+  let opened = "";
+  folderOpener.open = async (path) => { opened = path; };
+  const openPhotos = () => fetch(`${handle.url}/api/draft/${live}/open-photos`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: "{}" });
+  assert.deepEqual(await (await openPhotos()).json(), { count: 2 });
+  assert.deepEqual(readdirSync(opened).sort(), ["01.jpg", "02.jpg"]);
+  assert.deepEqual(readFileSync(join(opened, "01.jpg")), readFileSync(join(dir, live, ids[2])));
+  assert.equal((await order(live, [ids[0]])).status, 200);
+  assert.deepEqual(await (await openPhotos()).json(), { count: 1 });
+  assert.deepEqual(readdirSync(opened), ["01.jpg"]);
+
   // A draft that isn't on eBay keeps no record of sent photos.
   assert.equal((await order(unposted, ["two.jpg", "one.jpg"])).status, 200);
   assert.equal(JSON.parse(readFileSync(join(dir, unposted, "draft.json"), "utf8")).ebayPhotos, undefined);
