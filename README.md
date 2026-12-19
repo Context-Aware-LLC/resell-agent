@@ -240,8 +240,10 @@ npm run gui
 
 Starts a local review-and-publish dashboard on `http://127.0.0.1:3000` (the
 printed port follows `GUI_PORT`). The top navigation switches between **New
-listing** and **Drafts**. Upload photos, enter notes, choose the platforms (only
-eBay is ticked by default), build a draft, edit the copy, then click **Publish all**.
+listing** and **Drafts**. Upload photos, enter notes, choose the platforms to
+draft for (all are ticked by default), build a draft, edit the copy, then click
+**Publish**. Its own **Publish to** boxes start with only the markets that have an API
+(eBay); post the others by hand from their cards.
 eBay publishes through the API; Depop would open its sell form filled in Chrome (see
 "Depop assisted fill"). Each Depop and Poshmark card counts characters against its
 cap: an over-long description still saves, but stops only that market at publish.
@@ -464,7 +466,7 @@ npm run post -- --draft draft.json --platforms ebay,poshmark,depop \
   --fulfillment <id> --payment <id> --return <id>
 ```
 
-`post` runs the same publish engine as the GUI's **Publish all**: eBay through the
+`post` runs the same publish engine as the GUI's **Publish**: eBay through the
 Sell API, Depop through one assisted-fill tab (blocked, see above; Poshmark isn't built
 yet). Each platform's
 result is saved back into `draft.json`, so re-running `post` retries only what

@@ -26,7 +26,7 @@ import { buildGuiScript, type GuiBootState } from "./gui-client.js";
 import { ACTIVITY_POLL_MS, createItemActivityReader } from "./gui-activity.js";
 import { draftListRows, isGuiDraftId, keepFromSweep, unmappedByMarket } from "./gui-drafts.js";
 import { estimatedItemDimensions, ITEM_TYPES, ITEM_TYPE_LABELS } from "./item-type.js";
-import { GUI_PLATFORMS, mergeEditableListingFields, validatePlatformSelection } from "./gui-validation.js";
+import { API_PLATFORMS, GUI_PLATFORMS, mergeEditableListingFields, validatePlatformSelection } from "./gui-validation.js";
 import { applyRuntimeSettings, resetRuntimeSettings, RUNTIME_SECRET_KEYS } from "./runtime-settings.js";
 import type { DraftBundle, Platform } from "./types.js";
 
@@ -181,7 +181,7 @@ function renderPage(boot: GuiBootState): string {
     .map(
       (platform) => `
         <label class="check">
-          <input type="checkbox" name="platforms" value="${platform}"${platform === "ebay" ? " checked" : ""}>
+          <input type="checkbox" name="platforms" value="${platform}" checked>
           <span>${labels[platform]}</span>
         </label>`
     )
@@ -512,7 +512,7 @@ function renderPage(boot: GuiBootState): string {
             <textarea id="notes" name="notes" rows="3" placeholder="Flaws, fit notes, measurements, condition."></textarea>
           </label>
           <fieldset>
-            <legend>Platforms</legend>
+            <legend>Draft for</legend>
             <div class="checks">
               ${platformChecks}
             </div>
@@ -593,8 +593,13 @@ function renderPage(boot: GuiBootState): string {
             <textarea id="ebay-image-urls" name="ebay-image-urls" rows="4" placeholder="https://...\nhttps://..."></textarea>
           </label>
         </section>
+        <div style="margin-top:1rem;">
+          <strong>Publish to</strong>
+          <div class="checks" style="margin-top:0.5rem;">${boot.platforms.map((p) => `<label class="check"><input type="checkbox" name="publish-platforms" value="${p}"${API_PLATFORMS.includes(p) ? " checked" : ""}> <span>${labels[p]}</span></label>`).join("")}</div>
+          <p class="field-help">Only markets with an API start ticked. Post the others yourself with the buttons on their cards.</p>
+        </div>
         <div class="actions" style="margin-top:1rem;">
-          <button id="publish-all" type="button">Publish all</button>
+          <button id="publish-all" type="button">Publish</button>
         </div>
         <div id="publish-note" data-kind="info" role="status" hidden></div>
         <div id="publish-results" class="results"></div>

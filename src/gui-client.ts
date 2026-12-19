@@ -1,3 +1,4 @@
+import { API_PLATFORMS } from "./gui-validation.js";
 import { DESCRIPTION_LIMITS, type Platform } from "./types.js";
 
 export interface GuiBootState {
@@ -18,12 +19,14 @@ function escapeJsonForScript(value: unknown): string {
 export function buildGuiScript(boot: GuiBootState): string {
   const lines: string[] = [
     `const BOOT = ${escapeJsonForScript(boot)};`,
+    `const API_PLATFORMS = ${escapeJsonForScript(API_PLATFORMS)};`,
     `const DESCRIPTION_LIMITS = ${escapeJsonForScript(DESCRIPTION_LIMITS)};`,
     "const state = { draftId: null, draft: null, unmapped: {}, draftRows: [], localPreviewUrls: [], serverPreviewUrls: [], publishResults: [], saveTimer: null, viewToken: 0 };",
     "const els = {",
     "  form: document.getElementById('draft-form'),",
     "  photoInput: document.getElementById('photos'),",
     "  noteInput: document.getElementById('notes'),",
+    "  publishInputs: Array.from(document.querySelectorAll('input[name=\"publish-platforms\"]')),",
     "  platformInputs: Array.from(document.querySelectorAll('input[name=\"platforms\"]')),",
     "  buildButton: document.getElementById('build-draft'),",
     "  publishButton: document.getElementById('publish-all'),",
@@ -536,7 +539,8 @@ export function buildGuiScript(boot: GuiBootState): string {
     "  els.draftMeta.textContent = 'Draft ' + state.draftId + ' is ready. Edits are saved locally on the server.';",
     "  renderSummary(state.draft);",
     "  els.listingCards.innerHTML = state.draft.listings.map(renderListingCard).join('');",
-    "  els.platformInputs.forEach(function (input) { input.checked = state.draft.listings.some(function (listing) { return listing.platform === input.value; }); });",
+    "  // The drafting boxes above are for the next item, so opening a draft leaves them alone.",
+    "  els.publishInputs.forEach(function (input) { var drafted = state.draft.listings.some(function (listing) { return listing.platform === input.value; }); input.disabled = !drafted; input.checked = drafted && API_PLATFORMS.indexOf(input.value) >= 0; });",
     "  attachEditListeners();",
     "  renderPhotoStrip(state.serverPreviewUrls);",
     "  var hasEbay = state.draft.listings.some(function (listing) { return listing.platform === 'ebay'; });",
@@ -626,8 +630,8 @@ export function buildGuiScript(boot: GuiBootState): string {
     "  // The status line sits at the top of the page, a screen above this button: mirror it here for this run.",
     "  var setStatus = function (message, kind) { setGlobalStatus(message, kind); if (els.publishNote) { els.publishNote.textContent = message; els.publishNote.dataset.kind = kind || 'info'; els.publishNote.hidden = false; } };",
     "  if (!state.draftId || !state.draft) { setStatus('Build a draft first.', 'error'); return; }",
-    "  var platforms = selectedPlatforms();",
-    "  if (!platforms.length) { setStatus('Select at least one platform to publish.', 'error'); return; }",
+    "  var platforms = els.publishInputs.filter(function (input) { return input.checked; }).map(function (input) { return input.value; });",
+    "  if (!platforms.length) { setStatus('Tick at least one platform to publish to, or post by hand with the buttons on each card.', 'error'); return; }",
     "  setStatus('Saving edits and publishing...', 'info');",
     "  els.publishButton.disabled = true;",
     "  try {",
