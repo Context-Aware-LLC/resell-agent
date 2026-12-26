@@ -253,7 +253,9 @@ and use each listing's **Copy listing** button. The GUI binds to loopback by def
    saves them) appear by themselves. Click the photos of one item; the order you click is the photo
    order. **Hide** puts photos with the earlier ones. The folder is only ever read. Photos from
    anywhere else can be dropped in.
-2. **Prepare.** Each photo gets a suggested crop and a cutout on white, 1280 × 1280. Drag the crop
+2. **Prepare.** Nothing is cut out until you press **Cut out checked photos**. Until then (or later) **Add more
+   photos** brings in others, from any folder. Uncheck a photo that is ready as it is: it goes in the listing
+   untouched. Checked ones get a suggested crop and a cutout on white, 1280 × 1280. Drag the crop
    box, lock it to 1:1 or 3:4, turn the photo, or choose per photo between **Cutout**, **Original**
    and **Leave out**. The listing gets what you choose; the writer always reads the originals, so
    a tag lost in a cutout still counts.

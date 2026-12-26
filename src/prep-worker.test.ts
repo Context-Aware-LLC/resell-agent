@@ -64,11 +64,11 @@ test("a process that dies or hangs fails that cut, and the next one gets a new p
 });
 
 test("a cut asked for while another hangs does not cancel its timeout", async () => {
-  const worker = createPrepWorker(fake, { cutTimeoutMs: 1000 });
+  const worker = createPrepWorker(fake, { cutTimeoutMs: 3000 }); // Room for a slow process start on a busy machine.
   const hung = assert.rejects(worker.cut(cut("hang")), /took too long/);
   await new Promise((r) => setTimeout(r, 50));
   const next = worker.cut(cut("ok"));
-  const late = setTimeout(() => void worker.close(), 4000);
+  const late = setTimeout(() => void worker.close(), 12_000);
   await hung;
   await next;
   clearTimeout(late);

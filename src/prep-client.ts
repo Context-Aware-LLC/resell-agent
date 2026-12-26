@@ -7,17 +7,17 @@ import { GUI_MAX_PHOTO_COUNT } from "./photo-store.js";
 const SCRIPT = String.raw`
 var CROP_RATIOS = { 'free': null, '1:1': [1, 1], '3:4': [3, 4] };
 var INBOX_MS = 3000;
-// picks: phone photo ids in tick order. used: the ones this prep was made from (none for dropped files). prep: the server's view of the photos being prepared. addTo: the item they are for, or null for a new one.
-var flow = { picks: [], used: [], inbox: null, inboxAt: 0, inboxKey: '', inboxBusy: false, showEarlier: false, prep: null, selected: null, addTo: null, busy: false, sent: 0, pending: 0, pollTimer: null, drag: null, nudge: null };
+// picks: phone photo ids in tick order. used: the ones already in this prep, which are no longer picks (none for dropped files). prep: the server's view of the photos being prepared. addTo: the item they are for, or null for a new one; addName: its title.
+var flow = { picks: [], used: [], inbox: null, inboxAt: 0, inboxKey: '', inboxBusy: false, showEarlier: false, prep: null, selected: null, addTo: null, addName: '', busy: false, sent: 0, pending: 0, pollTimer: null, drag: null, nudge: null };
 var prepEls = {};
-['pick-step', 'pick-hero', 'pick-adding', 'pick-cancel', 'inbox-grid', 'inbox-note', 'use-photos', 'hide-photos', 'show-earlier', 'prepare-step', 'prep-title', 'prep-back', 'prep-model', 'prep-model-label', 'prep-note', 'prep-strip', 'crop-stage', 'crop-image', 'crop-hole', 'crop-box', 'cutout-image', 'cutout-text', 'photo-note', 'new-item-extras'].forEach(function (id) { prepEls[id] = document.getElementById(id); });
+['pick-step', 'pick-hero', 'pick-adding', 'pick-cancel', 'inbox-grid', 'inbox-note', 'use-photos', 'hide-photos', 'show-earlier', 'prepare-step', 'prep-title', 'prep-cut', 'prep-more', 'prep-back', 'prep-todo', 'prep-model', 'prep-model-label', 'prep-note', 'prep-strip', 'crop-stage', 'crop-image', 'crop-hole', 'crop-box', 'cutout-image', 'cutout-text', 'photo-note', 'new-item-extras'].forEach(function (id) { prepEls[id] = document.getElementById(id); });
 
 function errorText(error) { return String(error && error.message ? error.message : error); }
 function togglePick(picks, id) {
   return picks.indexOf(id) >= 0 ? picks.filter(function (pick) { return pick !== id; }) : picks.concat([id]);
 }
 function prepReady(prep) {
-  return !!prep && prep.photos.every(function (p) { return p.state === 'done' || p.state === 'failed'; }) && prep.photos.some(function (p) { return p.use !== 'leave out'; });
+  return !!prep && prep.photos.every(function (p) { return p.state === 'done' || p.state === 'failed' || p.state === 'idle' && p.use !== 'cutout'; }) && prep.photos.some(function (p) { return p.use !== 'leave out'; });
 }
 function usePicks(flow) {
   var used = function (id) { return flow.used.indexOf(id) >= 0; };
@@ -29,6 +29,8 @@ function usePicks(flow) {
 function inboxDue(last, now) {
   return now - last >= INBOX_MS - 500;
 }
+/** Checked, and not sent to be cut yet. */
+function cutsHeld(prep) { return prep.photos.filter(function (p) { return p.state === 'idle' && p.use === 'cutout'; }).length; }
 function cutsRunning(prep) { return prep.photos.some(function (p) { return p.state === 'waiting' || p.state === 'cutting'; }); }
 
 // ---- Pick
@@ -41,7 +43,7 @@ function dayHeading(value) {
 }
 function shownInbox() {
   // A ticked photo stays in sight even when the earlier ones are put away.
-  return flow.inbox ? flow.inbox.photos.filter(function (p) { return flow.showEarlier || !p.earlier || flow.picks.indexOf(p.id) >= 0; }) : [];
+  return flow.inbox ? flow.inbox.photos.filter(function (p) { return flow.used.indexOf(p.id) < 0 && (flow.showEarlier || !p.earlier || flow.picks.indexOf(p.id) >= 0); }) : [];
 }
 function paintPicks() {
   prepEls['inbox-grid'].querySelectorAll('[data-inbox-id]').forEach(function (button) {
@@ -92,7 +94,7 @@ async function loadInbox() {
   } catch (error) { prepEls['inbox-note'].textContent = errorText(error); }
   finally { flow.inboxBusy = false; }
 }
-function photoRoom() { return MAX_PHOTOS - (flow.addTo ? (state.photos || []).length : 0); }
+function photoRoom() { return MAX_PHOTOS - (flow.addTo ? (state.photos || []).length : 0) - (flow.prep ? flow.prep.photos.length : 0); }
 function onPick(event) {
   var button = event.target.closest('[data-inbox-id]');
   if (!button || flow.busy) return;
@@ -120,8 +122,10 @@ function showStep(step) {
   prepEls['pick-step'].hidden = step !== 'pick';
   prepEls['prepare-step'].hidden = step !== 'prepare';
   var adding = !!flow.addTo;
-  prepEls['pick-hero'].hidden = adding;
-  prepEls['pick-adding'].hidden = !adding;
+  prepEls['pick-hero'].hidden = adding || !!flow.prep;
+  prepEls['pick-adding'].hidden = !adding && !flow.prep;
+  prepEls['pick-adding'].querySelector('h2').textContent = flow.prep ? 'Add more photos' : 'Add photos to ' + flow.addName;
+  prepEls['pick-cancel'].textContent = flow.prep ? 'Back to your photos (' + flow.prep.photos.length + ')' : 'Back to item';
   prepEls['new-item-extras'].hidden = adding;
   prepEls['prep-title'].textContent = adding ? 'Prepare the new photos' : 'Prepare the photos';
   els.buildButton.textContent = adding ? 'Add to item' : 'Build item';
@@ -139,26 +143,33 @@ function dropPrep() {
   if (!flow.prep) return;
   apiFetch('/api/prep/' + flow.prep.id, { method: 'DELETE' }).catch(function () {});
   clearTimeout(flow.pollTimer);
+  // Its phone photos are picks again.
+  flow.picks = flow.used.concat(flow.picks);
+  flow.used = [];
   flow.prep = null; flow.selected = null; flow.drag = null; flow.nudge = null;
   flow.sent += 1;
 }
 async function startPrep(init, used) {
   if (flow.busy) return;
+  sendNudge();
+  var into = flow.prep;
   flow.busy = true;
   paintPicks();
   setStatus('Loading the photos...', 'info');
   try {
-    var response = await apiFetch('/api/prep', init);
+    var response = await apiFetch('/api/prep' + (into ? '/' + into.id + '/photos' : ''), init);
     var payload = await responsePayload(response);
     if (!response.ok) throw new Error(payload.error || 'Could not load the photos');
+    if (into && (!flow.prep || flow.prep.id !== into.id)) return;
     flow.prep = payload;
-    flow.used = used;
-    flow.selected = payload.photos[0].id;
+    flow.used = flow.used.concat(used);
+    flow.picks = flow.picks.filter(function (id) { return used.indexOf(id) < 0; });
+    flow.selected = payload.photos[into ? Math.min(into.photos.length, payload.photos.length - 1) : 0].id;
     flow.sent += 1;
     // Something else may have been opened meanwhile; the photos then wait under New listing.
     if (viewShown('listing')) { showStep('prepare'); window.scrollTo(0, 0); }
     else { prepEls['pick-step'].hidden = true; prepEls['prepare-step'].hidden = false; }
-    setStatus(payload.canCut ? 'Check the crops and cutouts while they are made.' : 'Check the photos.', 'info');
+    setStatus(payload.canCut ? 'Uncheck any photo that is ready as it is, then cut out the rest.' : 'Check the photos.', 'info');
   } catch (error) { setStatus(errorText(error), 'error'); loadInbox(); }
   finally { flow.busy = false; els.photoInput.value = ''; paintPicks(); if (flow.prep) { paintPrep(); pollPrep(); } }
 }
@@ -189,7 +200,7 @@ async function startAdding() {
   }
   try { await flushPendingSave(); }
   catch (error) { setStatus('That edit did not save: ' + errorText(error), 'error'); return; }
-  prepEls['pick-adding'].querySelector('h2').textContent = 'Add photos to ' + els.itemTitle.textContent;
+  flow.addName = els.itemTitle.textContent;
   showStep(flow.prep ? 'prepare' : 'pick');
   setStatus('Choose the photos to add.', 'info');
   window.scrollTo(0, 0);
@@ -206,6 +217,7 @@ function photoLabel(photo) {
   if (photo.state === 'waiting') return 'Waiting';
   if (photo.state === 'cutting') return 'Cutting out';
   if (photo.use === 'leave out') return 'Left out';
+  if (photo.state === 'idle' && photo.use === 'cutout') return 'Not cut out yet';
   if (photo.state === 'failed' && flow.prep.canCut) return 'Original: cutout failed';
   return photo.use === 'original' ? 'Original' : 'Cutout';
 }
@@ -218,10 +230,15 @@ function paintStrip() {
   var strip = prepEls['prep-strip'];
   if (strip.children.length !== flow.prep.photos.length || strip.dataset.prep !== flow.prep.id) {
     strip.dataset.prep = flow.prep.id;
-    strip.innerHTML = flow.prep.photos.map(function (p) { return '<button type="button" class="prep-thumb" data-prep-photo="' + escapeHtml(p.id) + '"><img alt=""><span class="prep-thumb-name"></span><span class="prep-thumb-state"></span></button>'; }).join('');
+    strip.innerHTML = flow.prep.photos.map(function (p) { return '<div class="prep-cell"><button type="button" class="prep-thumb" data-prep-photo="' + escapeHtml(p.id) + '"><img alt=""><span class="prep-thumb-name"></span><span class="prep-thumb-state"></span></button><label class="prep-check"><input type="checkbox" data-cut-photo="' + escapeHtml(p.id) + '"> Cut out</label></div>'; }).join('');
   }
   flow.prep.photos.forEach(function (p, i) {
-    var button = strip.children[i];
+    var button = strip.children[i].querySelector('.prep-thumb');
+    var check = strip.children[i].querySelector('input');
+    check.checked = p.use === 'cutout';
+    check.disabled = flow.busy;
+    check.setAttribute('aria-label', 'Cut out photo ' + (i + 1));
+    check.parentNode.hidden = !flow.prep.canCut;
     button.setAttribute('aria-pressed', p.id === flow.selected ? 'true' : 'false');
     button.dataset.state = p.state;
     button.dataset.use = p.use;
@@ -260,13 +277,18 @@ function paintPrep() {
   setImage(prepEls['cutout-image'], photo.cutoutUrl || '');
   prepEls['cutout-image'].hidden = !photo.cutoutUrl;
   prepEls['cutout-text'].hidden = !!photo.cutoutUrl;
-  prepEls['cutout-text'].textContent = photo.state === 'waiting' ? 'Waiting for its turn...' : photo.state === 'cutting' ? 'Cutting out...' : 'No cutout. The listing uses the original.';
+  prepEls['cutout-text'].textContent = photo.state === 'waiting' ? 'Waiting for its turn...' : photo.state === 'cutting' ? 'Cutting out...' : photo.state === 'idle' && photo.use === 'cutout' ? 'Not cut out yet.' : photo.use === 'leave out' ? 'Left out of the listing.' : 'No cutout. The listing uses the original.';
   prepEls['photo-note'].textContent = photo.note || (photo.crop || photo.state !== 'done' || !prep.canCut ? '' : 'The whole photo is used.');
   prepEls['photo-note'].dataset.kind = photo.state === 'failed' ? 'error' : '';
   document.querySelectorAll('[data-ratio]').forEach(function (button) { button.setAttribute('aria-pressed', button.dataset.ratio === photo.ratio ? 'true' : 'false'); });
   document.querySelectorAll('[data-use]').forEach(function (button) { if (button.closest('#prep-strip')) return; button.setAttribute('aria-pressed', button.dataset.use === photo.use ? 'true' : 'false'); });
   document.querySelectorAll('#prepare-step [data-cut-only], #photo-controls [data-use="cutout"]').forEach(function (el) { el.hidden = !prep.canCut; });
   document.querySelectorAll('#prepare-step button, #prepare-step select').forEach(function (el) { el.disabled = flow.busy; });
+  var held = cutsHeld(prep);
+  prepEls['prep-cut'].hidden = !prep.canCut;
+  prepEls['prep-cut'].textContent = 'Cut out checked photos (' + held + ')';
+  prepEls['prep-cut'].disabled = flow.busy || flow.pending > 0 || !held;
+  prepEls['prep-todo'].hidden = !held;
   els.buildButton.disabled = flow.busy || flow.pending > 0 || !prepReady(prep);
 }
 function pollPrep() {
@@ -365,7 +387,7 @@ function sendNudge() {
 async function buildFromPrep(event) {
   event.preventDefault();
   if (!flow.prep || flow.busy) return;
-  if (flow.nudge || flow.pending || !prepReady(flow.prep)) { sendNudge(); setStatus('Still cutting out photos. Wait a moment.', 'info'); return; }
+  if (flow.nudge || flow.pending || !prepReady(flow.prep)) { sendNudge(); setStatus(cutsHeld(flow.prep) ? 'Cut out the checked photos first, or uncheck them.' : 'Still cutting out photos. Wait a moment.', 'info'); return; }
   if (!flow.addTo && !selectedPlatforms().length) { setStatus('Select at least one platform before building an item.', 'error'); return; }
   var token = state.viewToken;
   var formData = new FormData(els.form);
@@ -407,8 +429,19 @@ prepEls['inbox-grid'].addEventListener('click', onPick);
 prepEls['use-photos'].addEventListener('click', usePicked);
 prepEls['hide-photos'].addEventListener('click', hidePicked);
 prepEls['show-earlier'].addEventListener('click', function () { flow.showEarlier = !flow.showEarlier; paintInbox(); });
-prepEls['pick-cancel'].addEventListener('click', function () { resetFlow(); showItem(); });
+prepEls['pick-cancel'].addEventListener('click', function () { if (flow.busy) return; if (flow.prep) { showStep('prepare'); return; } resetFlow(); showItem(); });
 prepEls['prep-back'].addEventListener('click', backToPick);
+prepEls['prep-more'].addEventListener('click', function () { sendNudge(); showStep('pick'); setStatus('Choose more photos. The ones you have stay as they are.', 'info'); window.scrollTo(0, 0); });
+prepEls['prep-cut'].addEventListener('click', function () { sendNudge(); sendChange('', { cut: true }); });
+prepEls['prep-strip'].addEventListener('change', function (event) {
+  var id = event.target.dataset.cutPhoto;
+  var photo = id && flow.prep.photos.filter(function (p) { return p.id === id; })[0];
+  if (!photo) return;
+  sendNudge();
+  // Shown at once, so ticking several quickly does not flicker.
+  photo.use = event.target.checked ? 'cutout' : 'original';
+  sendChange('/photo/' + id, { use: photo.use });
+});
 prepEls['prep-model'].addEventListener('change', function () { sendNudge(); sendChange('', { model: prepEls['prep-model'].value }); });
 prepEls['prep-strip'].addEventListener('click', function (event) {
   var button = event.target.closest('[data-prep-photo]');
@@ -467,11 +500,13 @@ export const PREPARE_HTML = `
           <h2 id="prep-title">Prepare the photos</h2>
           <div class="actions">
             <label id="prep-model-label" class="prep-model">Cutout model<select id="prep-model">${CUT_MODELS.map((m) => `<option value="${m}">${m === "BEN2 refined" ? "BEN2, refined edges" : m}</option>`).join("")}</select></label>
-            <button id="prep-back" class="secondary small" type="button">Back</button>
+            <button id="prep-more" class="secondary small" type="button">Add more photos</button>
+            <button id="prep-back" class="secondary small" type="button">Start over</button>
           </div>
         </div>
         <p id="prep-note" class="prep-note" hidden>Listing Prep or ComfyUI was not found on this computer, so photos are used as they are, without cutouts.</p>
         <div id="prep-strip" class="prep-strip"></div>
+        <div class="actions prep-go"><button id="prep-cut" type="button">Cut out checked photos (0)</button><span id="prep-todo" class="muted" hidden>Unchecked photos go in the listing as they are.</span></div>
         <div class="prep-panes">
           <div class="prep-pane">
             <h3>Photo</h3>
@@ -512,6 +547,10 @@ export const PREP_CSS = `
     .prep-model { grid-auto-flow: column; align-items: center; gap: 0.6rem; }
     .prep-note { margin-top: 0.9rem; border-left: 3px solid var(--gold); padding-left: 0.75rem; }
     .prep-strip { display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); margin: 1rem 0; }
+    .prep-cell { display: grid; align-content: start; gap: 0.3rem; }
+    .grid > .card .prep-check { display: flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; cursor: pointer; }
+    .prep-check input { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--gold); }
+    .prep-go { align-items: center; margin-bottom: 1rem; }
     .prep-thumb { display: grid; align-content: start; text-align: left; }
     .prep-thumb img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: #fff; }
     .prep-thumb[data-use="leave out"] img { opacity: 0.3; }

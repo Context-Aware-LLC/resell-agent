@@ -78,14 +78,24 @@ async function until<T>(look: () => T | Promise<T>): Promise<NonNullable<T>> {
   }
   throw new Error("waited too long");
 }
-async function upload(...colors: string[]): Promise<PrepView> {
-  asked = [];
-  builds = [];
+async function files(...colors: string[]): Promise<FormData> {
   const form = new FormData();
   for (const color of colors) form.append("photos", new Blob([new Uint8Array(await picture(color))]), "x.jpg");
-  const made = await api<PrepView>("POST", "/api/prep", form);
+  return form;
+}
+/** Photos in a prep, nothing cut yet. */
+async function hold(...colors: string[]): Promise<PrepView> {
+  asked = [];
+  builds = [];
+  const made = await api<PrepView>("POST", "/api/prep", await files(...colors));
   assert.equal(made.status, 200, JSON.stringify(made.body));
   return made.body;
+}
+const go = (prep: PrepView) => api<PrepView>("PATCH", `/api/prep/${prep.id}`, { cut: true });
+async function upload(...colors: string[]): Promise<PrepView> {
+  const prep = await hold(...colors);
+  assert.equal((await go(prep)).status, 200);
+  return prep;
 }
 const see = async (id: string) => (await api<PrepView>("GET", `/api/prep/${id}`)).body;
 const cutNumber = (n: number) => until(() => asked[n]);
@@ -132,6 +142,48 @@ test("an item gets the cutouts and the writer reads the originals, in order", as
   assert.deepEqual(readdirSync(join(data, "prep")), []);
 });
 
+test("nothing is cut until asked, more photos can join, and unchecked ones stay as they are", async () => {
+  const prep = await hold("red");
+  await patch(prep, 0, { crop: [0, 0, 200, 200] });
+  await patch(prep, 0, { turn: 1 });
+  await api("PATCH", `/api/prep/${prep.id}`, { model: "BEN2" });
+  const more = await api<PrepView>("POST", `/api/prep/${prep.id}/photos`, await files("blue", "green"));
+  assert.equal(more.status, 200, JSON.stringify(more.body));
+  assert.deepEqual(more.body.photos.map((p) => [p.id, p.state, p.use]), [["p1", "idle", "cutout"], ["p2", "idle", "cutout"], ["p3", "idle", "cutout"]]);
+  assert.equal(asked.length, 0);
+  const early = await build(prep.id);
+  assert.deepEqual([early.status, early.body.error], [409, "Cut out the checked photos first, or uncheck them."]);
+  await patch(prep, 0, { use: "original" });
+  await api("PATCH", `/api/prep/${prep.id}/photo/p2`, { use: "original" });
+  await go(prep);
+  await (await cutNumber(0)).finish("white");
+  await until(async () => (await see(prep.id)).photos[2].state === "done");
+  // A photo added after a cut waits too, and an edit to an unchecked one cuts nothing.
+  await api("POST", `/api/prep/${prep.id}/photos`, await files("red"));
+  await patch(prep, 0, { turn: -1 });
+  assert.deepEqual((await see(prep.id)).photos.map((p) => p.state), ["idle", "idle", "done", "idle"]);
+  await api("PATCH", `/api/prep/${prep.id}/photo/p4`, { use: "leave out" });
+  assert.equal((await api("POST", `/api/prep/${prep.id}/photos`, await files(...Array(9).fill("red")))).status, 413);
+  assert.equal((await see(prep.id)).photos.length, 4);
+  const made = await build(prep.id);
+  assert.equal(made.status, 200, made.body.error);
+  assert.deepEqual(await itemColors(made.body), ["red", "blue", "white"]);
+  assert.equal(asked.length, 1);
+  assert.equal((await api("POST", `/api/prep/${prep.id}/photos`, await files("red"))).status, 404);
+});
+
+test("unchecking a photo that waits its turn takes it out of the queue", async () => {
+  const prep = await upload("red", "blue");
+  const first = await cutNumber(0);
+  assert.equal((await patch(prep, 1, { use: "original" })).body.photos[1].state, "idle");
+  await first.finish("green");
+  await until(async () => (await see(prep.id)).photos[0].state === "done");
+  assert.equal((await patch(prep, 1, { use: "cutout" })).body.photos[1].state, "idle", "checking alone starts nothing");
+  assert.equal(asked.length, 1);
+  await go(prep);
+  await (await cutNumber(1)).finish("green");
+});
+
 test("a crop changed during its cut wins over the late result", async () => {
   const prep = await upload("red");
   const auto = await cutNumber(0);
@@ -163,6 +215,7 @@ test("a failed cut falls back to the original, says why, and is retried on reque
   const failed = await settled(prep);
   assert.deepEqual([failed.photos[0].state, failed.photos[0].use, failed.photos[0].note], ["failed", "original", "No subject detected. Check this photo."]);
   await patch(prep, 0, { use: "cutout" });
+  await go(prep);
   (await cutNumber(2)).fail("Still nothing.");
   assert.equal((await settled(prep)).photos[0].use, "original");
   const made = await build(prep.id);
@@ -273,7 +326,10 @@ test("a failed build keeps the prep and leaves the phone photos unused", async (
   const id = (name: string) => photos.find((p) => p.name === name)!.id;
   asked = [];
   builds = [];
-  const prep = (await api<PrepView>("POST", "/api/prep", { inbox: [id("b.jpg"), id("a.jpg")] })).body;
+  const prep = (await api<PrepView>("POST", "/api/prep", { inbox: [id("b.jpg")] })).body;
+  const joined = await api<PrepView>("POST", `/api/prep/${prep.id}/photos`, { inbox: [id("b.jpg"), id("a.jpg")] });
+  assert.equal(joined.body.photos.length, 2, "a phone photo joins once");
+  await go(prep);
   await cutAll(prep, "green", "white");
   buildError = new Error("The writer is down.");
   const failed = await build(prep.id);

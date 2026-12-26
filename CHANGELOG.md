@@ -7,6 +7,7 @@ What changed for people using the app. Format based on [Keep a Changelog](https:
 ### Added
 - Start an item from your phone: new photos in the phone folder show up by themselves, and the order you click is the photo order.
 - Crop photos and cut out their backgrounds in the app, with 1:1 and 3:4 locks, turning, and a choice of cutout models.
+- Photos wait until you press Cut out, so you can add more from other folders first. Uncheck a photo that is ready as it is and it is left untouched.
 - Choose per photo whether the listing gets the cutout or the original, or leaves it out. The writer still reads every original, so tags count.
 - Keep an item beside any crosslister's form in a side panel: click a value to copy it, and drag its photos in, one or all at once.
 - Pull one edge of a locked crop box anywhere in the photo to make it bigger.

@@ -150,6 +150,8 @@ return descriptionCount;`)() as (p: string, t: string) => string;
   assert.equal(prepReady(prep(["done", "cutout"], ["waiting", "leave out"])), false);
   assert.equal(prepReady(prep(["done", "leave out"])), false);
   assert.equal(prepReady(prep(["failed", "original"], ["done", "leave out"])), true);
+  assert.equal(prepReady(prep(["done", "cutout"], ["idle", "cutout"])), false, "checked but not cut");
+  assert.equal(prepReady(prep(["idle", "original"], ["idle", "leave out"])), true);
 }
 
 // Saving an item uses up only the phone photos it was made from; ticks for another item stay.

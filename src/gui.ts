@@ -33,7 +33,7 @@ import {
   GUI_MAX_IMAGE_PIXELS, GUI_MAX_PHOTO_COUNT, GUI_MAX_TOTAL_PHOTO_BYTES, HttpError, storePhotos, type UploadedPhoto,
 } from "./photo-store.js";
 import { renderPanel } from "./panel.js";
-import { createPrepStore, type PrepStore } from "./prep.js";
+import { createPrepStore, type PrepSource, type PrepStore } from "./prep.js";
 import { INBOX_HTML, PREP_CSS, PREPARE_HTML } from "./prep-client.js";
 import { createPrepWorker, findPrepCommand, type PrepWorker } from "./prep-worker.js";
 import { PLATFORM_NAMES, type DraftBundle, type Platform } from "./types.js";
@@ -992,22 +992,20 @@ async function buildItem(
   }
 }
 
-async function handleCreatePrep(req: IncomingMessage, res: ServerResponse): Promise<void> {
+/** The photos of a request: uploaded files, or ids of phone photos. */
+async function prepSources(req: IncomingMessage): Promise<PrepSource[]> {
   if (String(req.headers["content-type"] ?? "").toLowerCase().startsWith("multipart/form-data")) {
     const inputs = await uploadedPhotos(await parseFormData(req), "Choose at least one photo.");
-    sendJson(res, 200, await preps.create(inputs.map((input) => ({ input }))));
-    return;
+    return inputs.map((input) => ({ input }));
   }
   const ids = inboxIds((await parseJsonBody(req)).inbox);
   if (ids.length > GUI_MAX_PHOTO_COUNT) throw new HttpError(413, `Choose no more than ${GUI_MAX_PHOTO_COUNT} photos.`);
-  let sources;
   try {
     const photos = await inbox.find(ids);
-    sources = await Promise.all(photos.map(async ({ id, path }) => ({ inboxId: id, input: await readFile(path) })));
+    return await Promise.all(photos.map(async ({ id, path }) => ({ inboxId: id, input: await readFile(path) })));
   } catch (error) {
     throw new HttpError(409, error instanceof Error ? error.message : String(error));
   }
-  sendJson(res, 200, await preps.create(sources));
 }
 
 /** Routes under /api/prep/:id. False when there is no such route. */
@@ -1015,7 +1013,10 @@ async function handlePrep(req: IncomingMessage, res: ServerResponse, method: str
   const [id, photoWord, photoId, kind] = parts;
   const count = parts.length;
   if (count === 1 && method === "GET") sendJson(res, 200, preps.view(id));
-  else if (count === 1 && method === "PATCH") sendJson(res, 200, await preps.setModel(id, (await parseJsonBody(req)).model));
+  else if (count === 1 && method === "PATCH") {
+    const body = await parseJsonBody(req);
+    sendJson(res, 200, body.cut === true ? await preps.cut(id) : await preps.setModel(id, body.model));
+  } else if (count === 2 && photoWord === "photos" && method === "POST") sendJson(res, 200, await preps.addPhotos(id, await prepSources(req)));
   else if (count === 1 && method === "DELETE") {
     await preps.remove(id);
     sendJson(res, 200, { deleted: id });
@@ -1600,7 +1601,7 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
       const parts = url.pathname.split("/").filter(Boolean);
       if (parts[0] === "api" && parts[1] === "prep") {
         if (parts.length === 2 && method === "POST") {
-          await handleCreatePrep(req, res);
+          sendJson(res, 200, await preps.create(await prepSources(req)));
           return;
         }
         if (parts.length > 2 && await handlePrep(req, res, method, parts.slice(2))) return;
