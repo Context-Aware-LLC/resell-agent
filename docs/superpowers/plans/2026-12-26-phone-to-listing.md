@@ -78,10 +78,10 @@ No new dependencies in either repo.
 
 Steps:
 
-- [ ] Move everything in `listing_prep.py` that is not tkinter, folder watching or batch loading into `matte.py`
+- [x] Move everything in `listing_prep.py` that is not tkinter, folder watching or batch loading into `matte.py`
   (`read_photo` through `MatteModel`, plus the constants they use). `listing_prep.py` imports it. Drop the hidden
   `tkinter` dependency from the moved code. Open the old window once and export a photo: it still works.
-- [ ] Write the failing tests against `handle(request, engine) -> dict`, where the stub engine's
+- [x] Write the failing tests against `handle(request, engine) -> dict`, where the stub engine's
   `get_mask(name, photo, resolution)` returns a mask that is white in one rectangle and counts its calls:
   - `test_suggests_and_exports`: `manual: false` gives `crop == suggested`, and `out` is a 1280 × 1280 RGB PNG whose
     corner pixel is `(255, 255, 255)`.
@@ -90,13 +90,13 @@ Steps:
   - `test_mask_file_is_reused`: a second call with the same `mask` path leaves the stub's count at 1.
   - `test_nothing_found`: an all-black mask returns `ok: false`, and `out` does not exist.
   - `test_stdout_is_only_json`: run the script as a subprocess with an unreadable photo; every stdout line parses as JSON.
-- [ ] Run `<COMFY_HOME>\.venv\Scripts\python.exe -m unittest test_prep_worker -v`. Expect failures for the missing module.
-- [ ] Implement `handle` from `process_batch`'s per-photo steps. Write `out` and `mask` to a temporary name, then
+- [x] Run `<COMFY_HOME>\.venv\Scripts\python.exe -m unittest test_prep_worker -v`. Expect failures for the missing module.
+- [x] Implement `handle` from `process_batch`'s per-photo steps. Write `out` and `mask` to a temporary name, then
   replace. Before importing anything from ComfyUI, keep a private copy of stdout for the protocol and point
   `sys.stdout` and file descriptor 1 at stderr. Remove `COMFY_HOME` from `sys.argv`, as `listing_prep.py` does, because
   ComfyUI reads `sys.argv` itself.
-- [ ] Tests pass. Then do one real cut from the shell with a photo from the phone folder, and look at the result.
-- [ ] Add the three files to `.gitignore`'s whitelist, commit, push.
+- [x] Tests pass. Then do one real cut from the shell with a photo from the phone folder, and look at the result.
+- [x] Add the three files to `.gitignore`'s whitelist, commit, push.
 
 ### Task 2: Starting and feeding the worker
 
@@ -122,7 +122,7 @@ export function createPrepWorker(command: { command: string; args: string[] }, o
 
 Steps:
 
-- [ ] Write the failing tests against the fake worker, a Node script that follows Task 1's protocol and takes its
+- [x] Write the failing tests against the fake worker, a Node script that follows Task 1's protocol and takes its
   behavior from the photo name (`ok`, `fail`, `hang`, `die`):
   - two cuts asked for together run one after the other, in order, in one process
   - `fail` rejects with the worker's own message, and the next cut succeeds in the same process
@@ -130,9 +130,9 @@ Steps:
   - after `idleMs` with no work the process has exited, and a later cut works
   - `close()` ends the process and rejects anything waiting
   - `findPrepCommand` returns null when either folder is missing
-- [ ] Run `npm test`. Expect the new file to fail to compile.
-- [ ] Implement. Keep the last few stderr lines and use the final one as the error message when the process dies.
-- [ ] `npm test` passes. Commit.
+- [x] Run `npm test`. Expect the new file to fail to compile.
+- [x] Implement. Keep the last few stderr lines and use the final one as the error message when the process dies.
+- [x] `npm test` passes. Commit.
 
 ### Task 3: The phone inbox
 
@@ -163,7 +163,7 @@ Routes: `GET /api/inbox` returns `{ folder, found, photos: [{ id, name, takenAt,
 
 Steps:
 
-- [ ] Write the failing tests in a temporary folder:
+- [x] Write the failing tests in a temporary folder:
   - first run: photos already there are `earlier`; one added afterwards is not
   - a new photo is missing from the first `list()` that sees it and present in the second; one whose size changed
     between looks waits again; an empty file never appears
@@ -171,7 +171,7 @@ Steps:
   - photos in subfolders and other file types are ignored; a missing folder gives `[]`
   - `find` keeps the asked order and throws `"A photo is no longer in the phone folder. Refresh and pick again."`
   - server: an unknown photo id is 404, the JSON has no `path`, and a request without the token is 401
-- [ ] Run `npm test`, see them fail, implement, see them pass. Commit.
+- [x] Run `npm test`, see them fail, implement, see them pass. Commit.
 
 ### Task 4: Crop geometry
 
@@ -195,7 +195,7 @@ grows rather than cuts, and is `null` when the photo is smaller than one ratio u
 
 Steps:
 
-- [ ] Write the failing tests on a 1000 × 800 photo:
+- [x] Write the failing tests on a 1000 × 800 photo:
   - `dragBox("draw", [10, 10], [12, 300], null, size, null)` is `null`
   - `dragBox("draw", [300, 300], [100, 100], null, size, null)` is `[100, 100, 300, 300]`
   - `dragBox("move", [0, 0], [-500, 0], [100, 100, 300, 300], size, null)` is `[0, 100, 200, 300]`
@@ -204,7 +204,7 @@ Steps:
   - for every mode, both ratios (1:1 and 3:4) and a grid of points: the result is `null` or inside the photo, with the
     exact ratio
   - `turnBox([100, 200, 300, 500], size, 1)` is `[300, 100, 600, 300]`, and four single turns return the start box
-- [ ] Run, see them fail, implement, see them pass. Commit.
+- [x] Run, see them fail, implement, see them pass. Commit.
 
 ### Task 5: Preps, and building an item from one
 
@@ -250,7 +250,7 @@ keeps the listed ones. When the item is saved, inbox photos are marked used and 
 
 Steps:
 
-- [ ] Write the failing tests with a fake `PrepWorker` whose cuts the test finishes by hand, and `buildDraft` made
+- [x] Write the failing tests with a fake `PrepWorker` whose cuts the test finishes by hand, and `buildDraft` made
   replaceable the way `folderOpener` is:
   - all photos done: the item's photos are the cutouts, and `buildDraft` received the originals, in order
   - crop B set while the cut for crop A is running: A's result is ignored, B's is shown
@@ -262,8 +262,8 @@ Steps:
   - adding a prep to an existing item appends its photos, and is refused past 12 or while publishing
   - a crop outside the photo or with bad numbers is 400
   - startup removes `DATA_DIR/prep` and leaves items alone
-- [ ] Run, see them fail, implement, see them pass. `GuiHandle.close()` also closes the worker.
-- [ ] Commit.
+- [x] Run, see them fail, implement, see them pass. `GuiHandle.close()` also closes the worker.
+- [x] Commit.
 
 ### Task 6: The pages
 
@@ -293,24 +293,25 @@ panel stays on the pick step.
 
 Steps:
 
-- [ ] Write the failing tests: the whole script still parses (`new Function(script)`), and the embedded `dragBox` and
+- [x] Write the failing tests: the whole script still parses (`new Function(script)`), and the embedded `dragBox` and
   `fitRatio` run on their own and match the imported ones; ticking 3 photos and unticking the first renumbers the rest;
   the page has the new controls and no longer posts `photos` straight to `/api/draft`.
-- [ ] Run, see them fail, implement, see them pass.
-- [ ] Drive the real app in a browser with a scratch `GUI_DATA_DIR` and a scratch `PHONE_PHOTOS_DIR` holding six copied
+- [x] Run, see them fail, implement, see them pass.
+- [x] Drive the real app in a browser with a scratch `GUI_DATA_DIR` and a scratch `PHONE_PHOTOS_DIR` holding six copied
   phone photos. Check: a photo copied in appears by itself; every drag mode; a turned photo; both ratios; a changed crop
   replaces the cutout; Back keeps the ticks; adding to an existing item. Then repeat with `LISTING_PREP_DIR` pointed at an
   empty folder.
-- [ ] Commit.
+- [x] Commit.
 
 ### Task 7: Prove it, ship it, retire the old window
 
-- [ ] One live item from real phone photos, including a tag close-up, through to the item page. Compare its cutouts with
+- [x] One live item from real phone photos, including a tag close-up, through to the item page. Compare its cutouts with
   Listing Prep's exports of the same photos: same framing, same edges.
-- [ ] Update `README.md`, `docs/designs/listing-studio.md` (phases 3 and 4 built) and the settings it documents
+- [x] Update `README.md`, `docs/designs/listing-studio.md` (phases 3 and 4 built) and the settings it documents
   (`PHONE_PHOTOS_DIR`, `LISTING_PREP_DIR`, `COMFY_HOME`).
-- [ ] Rebuild the desktop app with `npm run desktop:dist:win`, install it, and repeat the pick and prepare steps there.
-  Paths differ in the packaged app. This also delivers phase 1's "items last" fix, which the installed app still lacks.
+- [x] Rebuild the desktop app with `npm run desktop:dist:win` and repeat the pick and prepare steps there. Not installed:
+  Sam's shortcut runs this repo with electron, and the installer would replace it with a copy that has no `.env`.
+  Paths differ in the packaged app.
   Use the `changelog` skill for the build.
 - [ ] **Stop and ask Sam to use it for a real item.** Retire the old window only on his word.
 - [ ] Then, in listing-prep: delete `listing_prep.py`, `listing-prep.cmd` and `listing-prep.ico` and their `.gitignore`

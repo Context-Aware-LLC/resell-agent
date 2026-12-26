@@ -80,8 +80,6 @@ single-item pipeline on it, and writes `outfit.svg` (a detection overlay built f
 the actual boxes) plus a paste sheet per piece. The three graphics below are
 illustrative examples of that output.
 
-<img src="docs/detect-06.svg" alt="Back view on a garden path: the crossbody reads Dior from its hardware and charm; the rest is honest about what a back view can't tell" width="49%" /> <img src="docs/detect-08.svg" alt="In a toy shop: the slip dress reads Reformation, the pendant reads Van Cleef from the clover alone, the sunglasses honestly unmatched" width="49%" />
-
 Left: photographed from behind, the bag still reads Dior from its hardware and charm.
 Right: in a toy shop, the pendant is named Van Cleef from the clover alone, and the
 sunglasses honestly come back "no confident match". More scenes on the
@@ -106,8 +104,6 @@ Two steps, both in [`src/brain/bgremove.ts`](src/brain/bgremove.ts):
 The result is a centered, tight, transparent cutout, cleaner input for the vision
 step and listing-ready (eBay composites transparent PNGs onto white). The crop is
 best-effort: if `sharp` is unavailable it falls back to the uncropped cutout.
-
-![Before and after of the clean step: a street photograph beside the cut and squared dress on a white ground](docs/proc-clean.png)
 
 A visual operating guide lives in [`docs/index.html`](docs/index.html), serve it
 (`python3 -m http.server -d docs`) or publish the `docs/` folder to GitHub Pages.
@@ -192,8 +188,6 @@ Draft (no posting):
 npm run draft -- --photos front.jpg,back.jpg,tag.jpg --notes "small stain on left cuff"
 ```
 
-<img src="docs/proc-terminal.png" alt="Terminal output of a draft run: attributes read, the exact piece named Valentino, retail found, a price range, draft saved" width="72%" />
-
 Writes `draft.json` (data) and `draft.md`, a paste sheet with eBay, Poshmark, and
 Depop blocks (title, price range, description, item specifics) plus the photo
 references. The price is shown as a **range with a suggested starting point**, not a
@@ -235,8 +229,6 @@ brand match, comps, price, copy).
 ```
 npm run gui
 ```
-
-<img src="docs/gui-demo1.gif" alt="GUI demo: upload a photo, draft the listing, review copy for eBay, Poshmark, and Depop" width="72%" />
 
 Starts a local review-and-publish dashboard on `http://127.0.0.1:3000` (the
 printed port follows `GUI_PORT`). The top navigation switches between **New
@@ -487,8 +479,6 @@ value in `.env` is ignored.
 `npm run index -- --dir refs` embeds your own photos into a small local library;
 every later draft is matched against it by nearest neighbour (CLIP embeddings,
 no keys, offline). The same cream bag, two outings apart:
-
-<img src="docs/detect-11.svg" alt="Indexing: the cream shoulder bag saved into the reference library as reference 01" width="49%" /> <img src="docs/detect-12.svg" alt="Matched: the same cream shoulder bag recognised against the reference library at 0.91" width="49%" />
 
 ### Posting to several platforms
 

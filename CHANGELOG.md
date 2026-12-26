@@ -1,0 +1,20 @@
+# Changelog
+
+What changed for people using the app. Format based on [Keep a Changelog](https://keepachangelog.com/).
+
+## [0.1.0] - 2026-12-26
+
+### Added
+- Start an item from your phone: new photos in the phone folder show up by themselves, and the order you click is the photo order.
+- Crop photos and cut out their backgrounds in the app, with 1:1 and 3:4 locks, turning, and a choice of cutout models.
+- Choose per photo whether the listing gets the cutout or the original, or leaves it out. The writer still reads every original, so tags count.
+- An item page with one general title and description to copy anywhere, and every detail marked with where it came from.
+- eBay and Poshmark sold-search buttons for each item.
+- Update a live eBay listing from its item, including its photos, and pick which changes to send.
+- Add, remove and reorder an item's photos.
+- Copy buttons and a photo folder for posting to Poshmark and Depop by hand.
+
+### Changed
+- Saved items stay until you delete them. Unpublished ones used to disappear after a day.
+- Items and Drafts & posting are separate pages.
+- Every marketplace is drafted by default, and Publish starts with only the ones that can post automatically.
