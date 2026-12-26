@@ -69,6 +69,16 @@ try {
   for (const id of ["draft-photos", "item-general", "item-fields", "sold-searches"]) assert.match(page("item"), new RegExp(`id="${id}"`));
   for (const id of ["listing-cards", "ebay-section", "publish-all", "drafts-list"]) assert.match(page("drafts"), new RegExp(`id="${id}"`));
   assert.doesNotMatch(page("listing"), /publish-all|item-fields/);
+  // New listing: pick, then prepare. The form that builds the item has no file input of its own.
+  for (const id of ["settings-panel", "inbox-grid", "use-photos", "hide-photos", "show-earlier", "photos", "prep-strip", "crop-stage", "crop-box", "cutout-image", "prep-model", "prep-back", "build-draft"]) {
+    assert.match(page("listing"), new RegExp(`id="${id}"`), id);
+  }
+  const attributes = (name: string) => [...page("listing").matchAll(new RegExp(`data-${name}="([^"]+)"`, "g"))].map((m) => m[1]);
+  assert.deepEqual(attributes("ratio"), ["free", "1:1", "3:4"]);
+  assert.deepEqual(attributes("use"), ["cutout", "original", "leave out"]);
+  assert.deepEqual(attributes("handle").sort(), ["e", "n", "ne", "nw", "s", "se", "sw", "w"]);
+  assert.doesNotMatch(html.match(/<form id="draft-form">[\s\S]*?<\/form>/)![0], /type="file"/);
+  assert.match(page("item"), /<button id="add-photos"/);
   // Every element the script looks up by id is on the page.
   for (const [, id] of html.matchAll(/getElementById\('([\w-]+)'\)/g)) assert.match(html, new RegExp(`id="${id}"`), `#${id} exists`);
   const cookie = response.headers.get("set-cookie") ?? "";

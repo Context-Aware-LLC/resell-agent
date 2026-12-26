@@ -270,9 +270,13 @@ export function createPrepStore(root: string, worker: PrepWorker | null) {
 
     async image(id: string, photoId: string, kind: string): Promise<{ bytes: Buffer; mimeType: string }> {
       const photo = getPhoto(get(id), photoId);
-      const path = kind === "original" ? photo.path : kind === "cutout" ? photo.cutout : null;
+      const path = kind === "original" || kind === "thumb" ? photo.path : kind === "cutout" ? photo.cutout : null;
       if (!path) throw new HttpError(404, "Photo not found.");
       try {
+        if (kind === "thumb") {
+          const sharp = (await import("sharp")).default;
+          return { bytes: await sharp(path).resize(240, 240, { fit: "inside" }).jpeg({ quality: 80 }).toBuffer(), mimeType: "image/jpeg" };
+        }
         return { bytes: await readFile(path), mimeType: kind === "cutout" ? "image/png" : "image/jpeg" };
       } catch {
         throw new HttpError(404, "Photo not found."); // Replaced by a newer cut a moment ago.

@@ -122,6 +122,8 @@ test("an item gets the cutouts and the writer reads the originals, in order", as
   assert.deepEqual(done.photos.map((p) => [p.state, p.use, p.crop, p.manual]), Array(2).fill(["done", "cutout", [10, 10, 110, 110], false]));
   assert.equal(await colorOf(await bytes(done.photos[0].cutoutUrl!)), "green");
   assert.equal(await colorOf(await bytes(done.photos[0].originalUrl)), "red");
+  const small = await sharp(await bytes(done.photos[0].originalUrl.replace("/original?", "/thumb?"))).metadata();
+  assert.deepEqual([small.width, small.height], [240, 160]);
   const made = await build(prep.id, "tiny scuff");
   assert.equal(made.status, 200, made.body.error);
   assert.deepEqual(builds, [{ colors: ["red", "blue"], notes: "tiny scuff" }]);

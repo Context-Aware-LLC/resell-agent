@@ -33,6 +33,7 @@ import {
   GUI_MAX_IMAGE_PIXELS, GUI_MAX_PHOTO_COUNT, GUI_MAX_TOTAL_PHOTO_BYTES, HttpError, storePhotos, type UploadedPhoto,
 } from "./photo-store.js";
 import { createPrepStore, type PrepStore } from "./prep.js";
+import { INBOX_HTML, PREP_CSS, PREPARE_HTML } from "./prep-client.js";
 import { createPrepWorker, findPrepCommand, type PrepWorker } from "./prep-worker.js";
 import type { DraftBundle, Platform } from "./types.js";
 
@@ -284,12 +285,10 @@ function renderPage(boot: GuiBootState): string {
     input[type="file"]::file-selector-button { margin-right: 0.7rem; border: 1px solid var(--ink); border-radius: var(--radius); padding: 0.45rem 0.7rem; background: var(--ink); color: var(--bg); font-weight: 600; cursor: pointer; }
     .photo-block { display: grid; gap: 0.65rem; }
     .dropzone { position: relative; min-height: 7.25rem; display: flex; align-items: center; justify-content: center; text-align: center; border: 1px dashed var(--gold-ink); border-radius: var(--radius); background: color-mix(in oklch, var(--aubergine-2) 76%, var(--aubergine)); overflow: hidden; cursor: pointer; }
-    .dropzone.has-files { min-height: 4.5rem; }
     .dropzone:hover, .dropzone:focus-within { border-color: var(--gold); background: var(--aubergine-2); }
     .dropzone input[type="file"] { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
     .dropzone-copy { position: relative; z-index: 1; display: grid; gap: 0.15rem; pointer-events: none; }
     .dropzone-mark { color: var(--gold); font-family: var(--serif); font-size: 1.7rem; line-height: 1; }
-    .dropzone.has-files .dropzone-mark { display: none; }
     .dropzone-title { color: oklch(0.97 0.01 312); font-family: var(--serif); font-size: 1.1rem; }
     .dropzone-note { color: oklch(0.78 0.02 312); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; }
     .field-help { color: oklch(0.75 0.02 312); font-size: 0.78rem; font-weight: 400; letter-spacing: 0; }
@@ -333,8 +332,6 @@ function renderPage(boot: GuiBootState): string {
     .source { color: var(--muted); font-size: 0.7rem; font-weight: 500; }
     .source[data-source="guessed"] { color: var(--gold-ink); }
     .source[data-source="you"] { color: var(--green); }
-    .photo-strip { display: grid; gap: 0.45rem; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
-    .photo-strip[hidden] { display: none; }
     .thumb { margin: 0; border: 1px solid var(--line-dark); border-radius: var(--radius); overflow: hidden; background: var(--aubergine-2); }
     .thumb img { width: 100%; aspect-ratio: 1; height: auto; object-fit: cover; display: block; }
     .thumb figcaption { padding: 0.28rem 0.4rem; font-size: 0.62rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--gold); }
@@ -429,6 +426,8 @@ function renderPage(boot: GuiBootState): string {
     .copy-mode-note { border-color: var(--blue); }
     #publish-panel[hidden] { display: none; }
     .grid.solo { grid-template-columns: 1fr; }
+${PREP_CSS}
+    .new-item-extras { display: grid; gap: 0.95rem; }
     @media (max-width: 960px) { .grid { grid-template-columns: 1fr; }.two-col { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -450,9 +449,25 @@ function renderPage(boot: GuiBootState): string {
   <main>
     <div class="wrap grid solo" data-view="listing">
       <section class="card">
+        <div id="pick-step">
+        <div id="pick-hero">
         <span class="eyebrow">Resale, considered</span>
         <h1>Photograph the piece.<br><em>Receive the listing.</em></h1>
         <p>Read the item once, then carry its considered listing wherever its buyers already are.</p>
+        </div>
+        <div id="pick-adding" hidden>
+          <div class="inbox-head"><h2>Add photos</h2><button id="pick-cancel" class="secondary small" type="button">Back to item</button></div>
+        </div>${INBOX_HTML}
+        <div class="photo-block">
+          <label class="dropzone">
+            <span class="dropzone-copy">
+              <span class="dropzone-mark">+</span>
+              <span class="dropzone-title">Or drop photographs here</span>
+              <span class="dropzone-note">from anywhere else · jpeg · png · webp</span>
+            </span>
+            <input id="photos" type="file" accept="image/*" multiple />
+          </label>
+        </div>
         <details id="settings-panel" class="settings-panel">
           <summary>Settings <span>Anthropic gateway / native API and eBay account</span></summary>
           <div class="settings-body">
@@ -488,18 +503,10 @@ function renderPage(boot: GuiBootState): string {
             <div class="actions"><button id="clear-runtime-settings" class="secondary small" type="button">Clear in-memory settings</button><span class="settings-note">Restores process-start values; nothing is written to disk.</span></div>
           </div>
         </details>
+        </div>
+        <div id="prepare-step" hidden>${PREPARE_HTML}
         <form id="draft-form">
-          <div class="photo-block">
-            <label class="dropzone">
-              <span class="dropzone-copy">
-                <span class="dropzone-mark">+</span>
-                <span class="dropzone-title">Drop photographs here</span>
-                <span class="dropzone-note">or choose files · jpeg · png · webp</span>
-              </span>
-              <input id="photos" name="photos" type="file" accept="image/*" multiple />
-            </label>
-            <div id="photo-preview" class="photo-strip" hidden></div>
-          </div>
+          <div id="new-item-extras" class="new-item-extras">
           <label>
             Seller notes
             <textarea id="notes" name="notes" rows="3" placeholder="Flaws, fit notes, measurements, condition."></textarea>
@@ -511,10 +518,12 @@ function renderPage(boot: GuiBootState): string {
             </div>
             <p id="platform-mode-note" class="field-help">Choose eBay to use eBay pricing and publishing. Without eBay, this is copy/paste mode for the selected marketplaces.</p>
           </fieldset>
+          </div>
           <div class="actions">
-            <button id="build-draft" type="submit">Build draft</button>
+            <button id="build-draft" type="submit">Build item</button>
           </div>
         </form>
+        </div>
       </section>
 
     </div>
@@ -539,7 +548,7 @@ function renderPage(boot: GuiBootState): string {
         <h3>Photos</h3>
         <p class="muted">The first photo is the cover. If this item is already on eBay, changes here reach it when you use <strong>Update eBay listing</strong>.</p>
         <div id="draft-photos" class="draft-photos"></div>
-        <label>Add photos<input id="add-photos" type="file" accept="image/jpeg,image/png,image/webp" multiple /></label>
+        <button id="add-photos" class="secondary small" type="button">Add photos</button>
       </section>
       <section class="card">
         <h3>Listing</h3>

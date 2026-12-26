@@ -1,6 +1,7 @@
 // The GUI script's pure helpers, lifted out of the built script and run here. No browser, no server.
 // Run: npm test
 import assert from "node:assert";
+import { dragBox, fitRatio, type DragMode } from "./crop-box.js";
 import { buildGuiScript } from "./gui-client.js";
 
 const script = buildGuiScript({
@@ -114,5 +115,41 @@ return descriptionCount;`)() as (p: string, t: string) => string;
   const depop = { size: { value: "US 6.5", mapped: true }, brand: { value: null, mapped: false } };
   assert.deepEqual(helpers.handDetails({ platform: "depop", marketFields: { depop } }, attributes), [["Category", "Heels"], ["Brand", "Michael Kors"], ["Size", "US 6.5"], ["Condition", "fair"]]);
 }
+
+// The crop editor runs the tested geometry: the copies in the page work alone and agree with the originals.
+{
+  const page = new Function(`${source("function clampTo(")}\n${source("function fitRatio(")}\n${source("function dragBox(")}\nreturn { fitRatio, dragBox };`)() as { fitRatio: typeof fitRatio; dragBox: typeof dragBox };
+  const size: [number, number] = [1000, 800];
+  assert.deepEqual(page.fitRatio([100, 100, 300, 200], size, [1, 1]), [100, 50, 300, 250]);
+  for (const mode of ["draw", "move", "n", "e", "sw"] as DragMode[]) for (const ratio of [null, [3, 4]] as ([number, number] | null)[]) {
+    const args = [mode, [120, 140], [420.4, 390], [100, 100, 400, 500], size, ratio] as Parameters<typeof dragBox>;
+    assert.deepEqual(page.dragBox(...args), dragBox(...args), `${mode} ${ratio}`);
+  }
+}
+
+// Ticking phone photos: the order ticked is the photo order, and unticking closes the gap.
+{
+  const togglePick = new Function(`${source("function togglePick(")}\nreturn togglePick;`)() as (picks: string[], id: string) => string[];
+  let picks: string[] = [];
+  for (const id of ["a", "b", "c"]) picks = togglePick(picks, id);
+  assert.deepEqual(picks, ["a", "b", "c"]);
+  picks = togglePick(picks, "a");
+  assert.deepEqual([picks.indexOf("b") + 1, picks.indexOf("c") + 1, picks.indexOf("a") + 1], [1, 2, 0]);
+}
+
+// Build waits for every cut, and needs one photo that is listed.
+{
+  const prepReady = new Function(`${source("function prepReady(")}\nreturn prepReady;`)() as (prep: unknown) => boolean;
+  const prep = (...photos: [string, string][]) => ({ photos: photos.map(([state, use]) => ({ state, use })) });
+  assert.equal(prepReady(null), false);
+  assert.equal(prepReady(prep(["done", "cutout"], ["cutting", "cutout"])), false);
+  assert.equal(prepReady(prep(["done", "cutout"], ["waiting", "leave out"])), false);
+  assert.equal(prepReady(prep(["done", "leave out"])), false);
+  assert.equal(prepReady(prep(["failed", "original"], ["done", "leave out"])), true);
+}
+
+// Items are built from a prep; photos go to it, never straight to a draft.
+assert.match(script, /formData\.set\('prep', /);
+assert.doesNotMatch(script, /append\('photos'[^\n]*\n[^\n]*\/api\/draft/);
 
 console.log("gui-client ok");
