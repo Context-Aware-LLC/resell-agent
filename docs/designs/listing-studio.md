@@ -27,6 +27,8 @@ Each phase is usable on its own and gets its own task-level plan before it is bu
 
 **Done when:** an item from a few photos shows every fillable field with its source and is still there next week.
 
+**Order (Sam, 2026-12-26):** 3 and 4 are built together, next. The extension follows.
+
 ### 2. Chrome extension
 - First, read Vendoo's item form in your logged-in browser and check its terms on automation.
 - Pairing: the desktop app listens on a fixed port with a saved token and accepts only this extension.
