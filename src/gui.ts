@@ -29,13 +29,12 @@ import { applyItemEdits, generalListing, itemFields, soldSearches } from "./item
 import { estimatedItemDimensions, ITEM_TYPES, ITEM_TYPE_LABELS } from "./item-type.js";
 import { API_PLATFORMS, GUI_PLATFORMS, mergeEditableListingFields, validatePlatformSelection } from "./gui-validation.js";
 import { applyRuntimeSettings, resetRuntimeSettings, RUNTIME_SECRET_KEYS } from "./runtime-settings.js";
+import {
+  GUI_MAX_IMAGE_PIXELS, GUI_MAX_PHOTO_COUNT, GUI_MAX_TOTAL_PHOTO_BYTES, HttpError, storePhotos, type UploadedPhoto,
+} from "./photo-store.js";
+import { createPrepStore, type PrepStore } from "./prep.js";
+import { createPrepWorker, findPrepCommand, type PrepWorker } from "./prep-worker.js";
 import type { DraftBundle, Platform } from "./types.js";
-
-interface UploadedPhoto {
-  name: string;
-  path: string;
-  mimeType: string;
-}
 
 interface DraftRecord {
   draftId: string;
@@ -54,24 +53,25 @@ interface DraftRecord {
 const drafts = new Map<string, DraftRecord>();
 const DATA_DIR = process.env.GUI_DATA_DIR?.trim() || join(appDataRoot(), "gui-data");
 export const GUI_MAX_REQUEST_BYTES = 40 * 1024 * 1024;
-export const GUI_MAX_PHOTO_COUNT = 12;
-export const GUI_MAX_PHOTO_BYTES = 10 * 1024 * 1024;
-export const GUI_MAX_TOTAL_PHOTO_BYTES = 30 * 1024 * 1024;
 const ABANDONED_BUILD_MS = 24 * 60 * 60 * 1000;
 const GUI_MAX_JSON_BYTES = 2 * 1024 * 1024;
-const GUI_MAX_IMAGE_PIXELS = 40_000_000;
 let activeGuiServer: ReturnType<typeof createServer> | null = null;
 export const activePublishes = new Set<string>();
 /** The phone's photo folder; set when the GUI starts. */
 let inbox: Inbox;
+/** Photos being cropped and cut out; set when the GUI starts. */
+let preps: PrepStore;
+/** Writes the item. An object so tests can swap it. */
+export const draftBuilder = { build: buildDraft };
+/** The cutout process, or null where Listing Prep or ComfyUI is missing. An object so tests can swap it. */
+export const prepWorkers = {
+  create(): PrepWorker | null {
+    const command = findPrepCommand();
+    return command && createPrepWorker(command);
+  },
+};
 /** Drafts Sam deleted this process: a save still in flight for one must not re-create its folder. */
 const deletedDrafts = new Set<string>();
-
-class HttpError extends Error {
-  constructor(public readonly status: number, message: string) {
-    super(message);
-  }
-}
 
 class BodyTooLargeError extends HttpError {
   constructor() {
@@ -667,46 +667,6 @@ function sendImage(res: ServerResponse, bytes: Buffer, contentType: string, fixe
   res.end(bytes);
 }
 
-async function savePhoto(file: File, dir: string, index: number): Promise<UploadedPhoto> {
-  if (file.size <= 0) throw new HttpError(400, `Photo ${index + 1} is empty.`);
-  if (file.size > GUI_MAX_PHOTO_BYTES) {
-    throw new HttpError(413, `Photo ${index + 1} exceeds the ${GUI_MAX_PHOTO_BYTES / 1024 / 1024} MiB per-file limit.`);
-  }
-
-  const input = Buffer.from(await file.arrayBuffer());
-  if (input.length > GUI_MAX_PHOTO_BYTES) throw new HttpError(413, `Photo ${index + 1} is too large.`);
-
-  let normalized: Buffer;
-  try {
-    const sharp = (await import("sharp")).default;
-    const image = sharp(input, { limitInputPixels: GUI_MAX_IMAGE_PIXELS, failOn: "error" });
-    const metadata = await image.metadata();
-    const format = metadata.format?.toLowerCase();
-    const allowedRasterFormats = new Set(["jpeg", "png", "webp", "gif", "avif", "tiff", "heif"]);
-    if (!format || !allowedRasterFormats.has(format)) {
-      throw new HttpError(415, `Photo ${index + 1} is not a supported raster image.`);
-    }
-    if (!metadata.width || !metadata.height || metadata.width * metadata.height > GUI_MAX_IMAGE_PIXELS) {
-      throw new HttpError(413, `Photo ${index + 1} has too many pixels.`);
-    }
-    normalized = await image.rotate().jpeg({ quality: 90 }).toBuffer();
-  } catch (error) {
-    if (error instanceof HttpError) throw error;
-    throw new HttpError(415, `Photo ${index + 1} is malformed or is not a supported raster image.`);
-  }
-  if (!normalized.length || normalized.length > GUI_MAX_PHOTO_BYTES) {
-    throw new HttpError(413, `Photo ${index + 1} exceeds the normalized size limit.`);
-  }
-
-  // Never use the client filename for storage. All uploaded files are private,
-  // normalized JPEGs with generated names.
-  const name = `photo-${index + 1}.jpg`;
-  const path = join(dir, `${String(index + 1).padStart(2, "0")}-${randomUUID()}.jpg`);
-  await writeFile(path, normalized, { mode: 0o600 });
-  await chmod(path, 0o600);
-  return { name, path, mimeType: "image/jpeg" };
-}
-
 function isSafeDraftId(value: string): boolean {
   return isGuiDraftId(value);
 }
@@ -964,27 +924,44 @@ async function handleDraft(req: IncomingMessage, res: ServerResponse): Promise<v
   if (notes.length > 20_000) throw new HttpError(400, "Seller notes are too long.");
   applyGuiRuntimeSettings(parseGuiRuntimeSettings(form.get("settings")));
   const platforms = validateClientPlatforms(form.getAll("platforms").map((value) => String(value).trim()));
-  const files = form.getAll("photos").filter((value): value is File => value instanceof File);
-  if (!files.length) throw new HttpError(400, "Choose at least one photo before building a draft.");
-  if (files.length > GUI_MAX_PHOTO_COUNT) throw new HttpError(413, `Choose no more than ${GUI_MAX_PHOTO_COUNT} photos.`);
-  const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
-  if (totalBytes > GUI_MAX_TOTAL_PHOTO_BYTES) throw new HttpError(413, "Uploaded photos exceed the total size limit.");
+  const prepId = form.get("prep");
+  if (typeof prepId === "string") {
+    const record = await preps.handOver(prepId, async (prep) => {
+      const saved = await buildItem((dir) => prep.store(dir, 0), notes, platforms, prep.originals);
+      await markInboxUsed(prep.inboxIds);
+      return saved;
+    });
+    sendJson(res, 200, serializedRecord(record));
+    return;
+  }
+  const inputs = await uploadedPhotos(form, "Choose at least one photo before building a draft.");
+  sendJson(res, 200, serializedRecord(await buildItem((dir) => storePhotos(inputs, dir, 0), notes, platforms)));
+}
 
+/** The files of a form, within the count and size limits. */
+async function uploadedPhotos(form: FormData, noneMessage: string): Promise<Buffer[]> {
+  const files = form.getAll("photos").filter((value): value is File => value instanceof File);
+  if (!files.length) throw new HttpError(400, noneMessage);
+  if (files.length > GUI_MAX_PHOTO_COUNT) throw new HttpError(413, `Choose no more than ${GUI_MAX_PHOTO_COUNT} photos.`);
+  return Promise.all(files.map(async (file) => Buffer.from(await file.arrayBuffer())));
+}
+
+/** The item is saved by now, so a failure here only means its photos still show as new. */
+async function markInboxUsed(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  await inbox.markUsed(ids).catch((error) => console.warn(`Could not mark phone photos as used: ${error}`));
+}
+
+/** Writes and saves a new item. `readFrom` is what the writer looks at when that is not the listing's own photos. */
+async function buildItem(
+  store: (dir: string) => Promise<UploadedPhoto[]>, notes: string, platforms: Platform[], readFrom?: string[]
+): Promise<DraftRecord> {
   const draftId = randomUUID();
   const dir = await ensureDraftDir(draftId);
   try {
-    const photos: UploadedPhoto[] = [];
-    let normalizedTotalBytes = 0;
-    for (let i = 0; i < files.length; i++) {
-      const photo = await savePhoto(files[i], dir, i);
-      normalizedTotalBytes += (await stat(photo.path)).size;
-      if (normalizedTotalBytes > GUI_MAX_TOTAL_PHOTO_BYTES) {
-        throw new HttpError(413, "Normalized photos exceed the total size limit.");
-      }
-      photos.push(photo);
-    }
+    const photos = await store(dir);
     const photoPaths = photos.map((photo) => photo.path);
-    const draft = await buildDraft(photoPaths, notes, platforms, undefined, { general: true });
+    const draft = await draftBuilder.build(readFrom ?? photoPaths, notes, platforms, undefined, { general: true });
     const now = new Date().toISOString();
     const record: DraftRecord = {
       draftId,
@@ -997,12 +974,48 @@ async function handleDraft(req: IncomingMessage, res: ServerResponse): Promise<v
     };
     drafts.set(draftId, record);
     await persistDraft(record);
-    sendJson(res, 200, serializedRecord(record));
+    return record;
   } catch (error) {
     drafts.delete(draftId);
     await rm(dir, { recursive: true, force: true });
     throw error;
   }
+}
+
+async function handleCreatePrep(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (String(req.headers["content-type"] ?? "").toLowerCase().startsWith("multipart/form-data")) {
+    const inputs = await uploadedPhotos(await parseFormData(req), "Choose at least one photo.");
+    sendJson(res, 200, await preps.create(inputs.map((input) => ({ input }))));
+    return;
+  }
+  const ids = inboxIds((await parseJsonBody(req)).inbox);
+  if (ids.length > GUI_MAX_PHOTO_COUNT) throw new HttpError(413, `Choose no more than ${GUI_MAX_PHOTO_COUNT} photos.`);
+  let sources;
+  try {
+    const photos = await inbox.find(ids);
+    sources = await Promise.all(photos.map(async ({ id, path }) => ({ inboxId: id, input: await readFile(path) })));
+  } catch (error) {
+    throw new HttpError(409, error instanceof Error ? error.message : String(error));
+  }
+  sendJson(res, 200, await preps.create(sources));
+}
+
+/** Routes under /api/prep/:id. False when there is no such route. */
+async function handlePrep(req: IncomingMessage, res: ServerResponse, method: string, parts: string[]): Promise<boolean> {
+  const [id, photoWord, photoId, kind] = parts;
+  const count = parts.length;
+  if (count === 1 && method === "GET") sendJson(res, 200, preps.view(id));
+  else if (count === 1 && method === "PATCH") sendJson(res, 200, await preps.setModel(id, (await parseJsonBody(req)).model));
+  else if (count === 1 && method === "DELETE") {
+    await preps.remove(id);
+    sendJson(res, 200, { deleted: id });
+  } else if (count === 3 && photoWord === "photo" && method === "PATCH") {
+    sendJson(res, 200, await preps.changePhoto(id, photoId, await parseJsonBody(req)));
+  } else if (count === 4 && photoWord === "photo" && method === "GET") {
+    const { bytes, mimeType } = await preps.image(id, photoId, kind);
+    sendImage(res, bytes, mimeType, true);
+  } else return false;
+  return true;
 }
 
 async function handleGetDraft(draftId: string, res: ServerResponse): Promise<void> {
@@ -1255,30 +1268,37 @@ async function handleAddPhotos(req: IncomingMessage, draftId: string, res: Serve
     return;
   }
   const form = await parseFormData(req);
-  const files = form.getAll("photos").filter((value): value is File => value instanceof File);
-  if (!files.length) throw new HttpError(400, "Choose at least one photo to add.");
-  const checkCount = () => {
-    if (record.photos.length + files.length > GUI_MAX_PHOTO_COUNT) {
-      throw new HttpError(413, `A draft holds at most ${GUI_MAX_PHOTO_COUNT} photos; this one has ${record.photos.length}. Remove some first.`);
+  const add = async (count: number, store: (dir: string, firstIndex: number) => Promise<UploadedPhoto[]>): Promise<void> => {
+    const check = () => {
+      assertPhotosEditable(draftId);
+      if (record.photos.length + count > GUI_MAX_PHOTO_COUNT) {
+        throw new HttpError(413, `A draft holds at most ${GUI_MAX_PHOTO_COUNT} photos; this one has ${record.photos.length}. Remove some first.`);
+      }
+    };
+    check();
+    const added = await store(await ensureDraftDir(draftId), record.photos.length);
+    try {
+      let total = 0;
+      for (const photo of [...record.photos, ...added]) total += (await stat(photo.path)).size;
+      if (total > GUI_MAX_TOTAL_PHOTO_BYTES) throw new HttpError(413, "The draft's photos exceed the total size limit.");
+      // Saving takes a moment; check again against whatever happened meanwhile.
+      check();
+    } catch (error) {
+      for (const photo of added) await rm(photo.path, { force: true });
+      throw error;
     }
+    await setPhotos(record, [...record.photos, ...added]);
   };
-  assertPhotosEditable(draftId);
-  checkCount();
-  const dir = await ensureDraftDir(draftId);
-  const added: UploadedPhoto[] = [];
-  try {
-    for (const [i, file] of files.entries()) added.push(await savePhoto(file, dir, record.photos.length + i));
-    let total = 0;
-    for (const photo of [...record.photos, ...added]) total += (await stat(photo.path)).size;
-    if (total > GUI_MAX_TOTAL_PHOTO_BYTES) throw new HttpError(413, "The draft's photos exceed the total size limit.");
-    // Saving takes a moment; check again against whatever happened meanwhile.
-    assertPhotosEditable(draftId);
-    checkCount();
-  } catch (error) {
-    for (const photo of added) await rm(photo.path, { force: true });
-    throw error;
+  const prepId = form.get("prep");
+  if (typeof prepId === "string") {
+    await preps.handOver(prepId, async (prep) => {
+      await add(prep.listedCount, prep.store);
+      await markInboxUsed(prep.inboxIds);
+    });
+  } else {
+    const inputs = await uploadedPhotos(form, "Choose at least one photo to add.");
+    await add(inputs.length, (dir, firstIndex) => storePhotos(inputs, dir, firstIndex));
   }
-  await setPhotos(record, [...record.photos, ...added]);
   sendJson(res, 200, serializedRecord(record));
 }
 
@@ -1467,6 +1487,10 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
   await cleanupAbandonedBuilds();
   await loadDraftRecords();
   inbox = createInbox(phoneFolder(), join(DATA_DIR, "inbox.json"));
+  const prepDir = join(DATA_DIR, "prep");
+  await rm(prepDir, { recursive: true, force: true });
+  preps = createPrepStore(prepDir, prepWorkers.create());
+  const startedPreps = preps;
   const boot = bootState();
   const readItemActivity = createItemActivityReader();
   let actualPort = listenPort;
@@ -1542,6 +1566,13 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
         return;
       }
       const parts = url.pathname.split("/").filter(Boolean);
+      if (parts[0] === "api" && parts[1] === "prep") {
+        if (parts.length === 2 && method === "POST") {
+          await handleCreatePrep(req, res);
+          return;
+        }
+        if (parts.length > 2 && await handlePrep(req, res, method, parts.slice(2))) return;
+      }
       if (parts[0] === "api" && parts[1] === "inbox") {
         if (parts.length === 2 && method === "GET") {
           await handleInbox(res);
@@ -1632,6 +1663,7 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
     process.off("SIGINT", shutdown);
     process.off("SIGTERM", shutdown);
     if (typeof server.closeAllConnections === "function") server.closeAllConnections();
+    await startedPreps.close();
     await new Promise<void>((resolveClose, rejectClose) => {
       server.close((error) => {
         if (error) rejectClose(error);

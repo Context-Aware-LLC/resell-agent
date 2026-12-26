@@ -1,0 +1,339 @@
+// Photos being cropped and cut out before they become an item. Kept in memory and in one folder that is emptied at every start.
+import { copyFile, mkdir, readFile, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { fitRatio, turnBox } from "./crop-box.js";
+import {
+  GUI_MAX_PHOTO_COUNT, HttpError, photoFile, storePhoto, storePhotos, type UploadedPhoto,
+} from "./photo-store.js";
+import { CUT_MODELS, type Box, type CutModel, type CutResult, type PrepWorker } from "./prep-worker.js";
+
+export type PhotoUse = "cutout" | "original" | "leave out";
+export type CropRatio = "free" | "1:1" | "3:4";
+export interface PrepPhoto {
+  id: string; size: [number, number]; state: "waiting" | "cutting" | "done" | "failed";
+  use: PhotoUse; crop: Box | null; suggested: Box | null; manual: boolean; ratio: CropRatio;
+  note: string; originalUrl: string; cutoutUrl: string | null;
+}
+export interface PrepView { id: string; canCut: boolean; model: CutModel; photos: PrepPhoto[] }
+
+/** What an item takes over. `store` puts the listed photos, in order, into the item's folder. */
+export interface PrepHandover {
+  originals: string[];
+  listedCount: number;
+  inboxIds: string[];
+  store(dir: string, firstIndex: number): Promise<UploadedPhoto[]>;
+}
+
+const USES: readonly unknown[] = ["cutout", "original", "leave out"];
+const RATIOS: Record<CropRatio, [number, number] | null> = { free: null, "1:1": [1, 1], "3:4": [3, 4] };
+
+interface StoredPhoto extends Omit<PrepPhoto, "originalUrl" | "cutoutUrl"> {
+  /** The photo as it came in, upright. Every turn is made from this one, so quality is lost once. */
+  base: string;
+  path: string;
+  turns: number;
+  /** Goes up with every change that needs a new cut; a result for an older one is thrown away. */
+  revision: number;
+  cutout: string | null;
+  /** `use` became "original" because the cut failed, not because it was picked. */
+  fellBack: boolean;
+  inboxId?: string;
+}
+
+interface Prep {
+  id: string;
+  dir: string;
+  model: CutModel;
+  photos: StoredPhoto[];
+  /** Changes run one after the other: a turn takes a moment to make its file. */
+  changes: Promise<unknown>;
+  building: boolean;
+}
+
+export type PrepStore = ReturnType<typeof createPrepStore>;
+
+function parseCrop(value: unknown, [width, height]: [number, number]): Box | null {
+  if (value === null) return null;
+  if (Array.isArray(value) && value.length === 4 && value.every(Number.isInteger)) {
+    const [left, top, right, bottom] = value as Box;
+    if (left >= 0 && top >= 0 && left < right && top < bottom && right <= width && bottom <= height) return [left, top, right, bottom];
+  }
+  throw new HttpError(400, "The crop must be a box inside the photo.");
+}
+
+export function createPrepStore(root: string, worker: PrepWorker | null) {
+  const preps = new Map<string, Prep>();
+  let cutting = false;
+  let closed = false;
+
+  function get(id: string): Prep {
+    const prep = preps.get(id);
+    if (!prep) throw new HttpError(404, "These photos are no longer being prepared. Pick them again.");
+    return prep;
+  }
+
+  function getPhoto(prep: Prep, photoId: string): StoredPhoto {
+    const photo = prep.photos.find((candidate) => candidate.id === photoId);
+    if (!photo) throw new HttpError(404, "Photo not found.");
+    return photo;
+  }
+
+  function view(prep: Prep): PrepView {
+    return {
+      id: prep.id,
+      canCut: worker !== null,
+      model: prep.model,
+      photos: prep.photos.map(({ id, size, state, use, crop, suggested, manual, ratio, note, turns, revision, cutout }) => ({
+        id, size, state, use, crop, suggested, manual, ratio, note,
+        originalUrl: `/api/prep/${prep.id}/photo/${id}/original?v=${turns}`,
+        cutoutUrl: cutout && `/api/prep/${prep.id}/photo/${id}/cutout?v=${revision}`,
+      })),
+    };
+  }
+
+  function queue(photo: StoredPhoto): void {
+    photo.revision++;
+    if (photo.cutout) void rm(photo.cutout, { force: true }).catch(() => undefined);
+    photo.cutout = null;
+    photo.note = "";
+    photo.state = worker ? "waiting" : "done";
+  }
+
+  function finish(photo: StoredPhoto, out: string, result: CutResult): void {
+    photo.state = "done";
+    photo.cutout = out;
+    photo.suggested = result.suggested;
+    photo.note = result.note;
+    if (photo.fellBack) photo.use = "cutout";
+    photo.fellBack = false;
+    if (photo.manual) return;
+    photo.crop = result.crop;
+    // A ratio picked while the suggestion was still being made applies to it now.
+    const ratio = RATIOS[photo.ratio];
+    const fitted = ratio && photo.crop && fitRatio(photo.crop, photo.size, ratio);
+    if (!fitted) return;
+    const changed = fitted.some((edge, i) => edge !== photo.crop![i]);
+    photo.crop = fitted;
+    photo.manual = true;
+    if (changed) queue(photo);
+  }
+
+  /** One cut at a time, always from a photo's latest state, so changes made while it waited cost nothing. */
+  function pump(): void {
+    if (!worker || cutting || closed) return;
+    for (const prep of preps.values()) {
+      const photo = prep.photos.find((candidate) => candidate.state === "waiting");
+      if (!photo) continue;
+      cutting = true;
+      photo.state = "cutting";
+      const { revision } = photo;
+      const current = () => photo.revision === revision;
+      const out = join(prep.dir, `${photo.id}-cut-${revision}.png`);
+      // Refining changes edge color only, so both BEN2 choices share a mask.
+      const mask = join(prep.dir, `${photo.id}-mask-${photo.turns}-${prep.model.split(" ")[0]}.png`);
+      worker.cut({ photo: photo.path, mask, out, model: prep.model, manual: photo.manual, crop: photo.manual ? photo.crop : null })
+        .then((result) => {
+          if (current()) finish(photo, out, result);
+          else void rm(out, { force: true }).catch(() => undefined);
+        }, (error: unknown) => {
+          if (!current()) return;
+          photo.state = "failed";
+          photo.note = error instanceof Error ? error.message : String(error);
+          if (photo.use !== "cutout") return;
+          photo.use = "original";
+          photo.fellBack = true;
+        })
+        .finally(() => {
+          cutting = false;
+          pump();
+        });
+      return;
+    }
+  }
+
+  /** Runs a change after the ones before it, never while an item is being built from the photos. */
+  async function change(id: string, work: (prep: Prep) => void | Promise<void>): Promise<PrepView> {
+    const prep = get(id);
+    const run = prep.changes.then(async () => {
+      if (prep.building) throw new HttpError(409, "An item is being built from these photos. Wait for it to finish.");
+      get(id);
+      await work(prep);
+      pump();
+      return view(prep);
+    });
+    prep.changes = run.catch(() => undefined);
+    return run;
+  }
+
+  async function turn(prep: Prep, photo: StoredPhoto, step: number): Promise<void> {
+    const turns = (photo.turns + step + 4) % 4;
+    let path = photo.base;
+    if (turns) {
+      path = join(prep.dir, `${photo.id}-turn-${turns}.jpg`);
+      const sharp = (await import("sharp")).default;
+      await sharp(photo.base).rotate(turns * 90).jpeg({ quality: 90 }).toFile(path);
+    }
+    const before = photo.size;
+    photo.turns = turns;
+    photo.path = path;
+    photo.size = [before[1], before[0]];
+    photo.suggested = photo.suggested && turnBox(photo.suggested, before, step);
+    const ratio = RATIOS[photo.ratio];
+    const turned = photo.manual && photo.crop ? turnBox(photo.crop, before, step) : null;
+    photo.crop = turned && ratio ? fitRatio(turned, photo.size, ratio) : turned;
+  }
+
+  async function changePhoto(prep: Prep, photo: StoredPhoto, body: Record<string, unknown>): Promise<void> {
+    // Everything is checked before anything is changed.
+    const has = (key: string) => body[key] !== undefined;
+    if (!["crop", "ratio", "turn", "use", "suggestion"].some(has)) throw new HttpError(400, "Nothing to change.");
+    if (has("turn") && body.turn !== 1 && body.turn !== -1) throw new HttpError(400, "turn must be 1 or -1.");
+    if (has("ratio") && !Object.hasOwn(RATIOS, String(body.ratio))) throw new HttpError(400, "Unknown crop ratio.");
+    if (has("use") && !USES.includes(body.use)) throw new HttpError(400, "Unknown use for a photo.");
+    if (has("suggestion") && body.suggestion !== true) throw new HttpError(400, "suggestion must be true.");
+    if (body.use === "cutout" && !worker) throw new HttpError(400, "Photos cannot be cut out on this computer.");
+    const size: [number, number] = has("turn") ? [photo.size[1], photo.size[0]] : photo.size;
+    const crop = has("crop") ? parseCrop(body.crop, size) : undefined;
+    const ratioName = has("ratio") ? (body.ratio as CropRatio) : photo.ratio;
+    const ratio = RATIOS[ratioName];
+    if (has("ratio") && ratio && !fitRatio([0, 0, ...size], size, ratio)) throw new HttpError(400, "This photo is too small for that crop ratio.");
+
+    let recut = false;
+    if (has("turn")) {
+      await turn(prep, photo, body.turn as number);
+      recut = true;
+    }
+    photo.ratio = ratioName;
+    if (crop !== undefined) {
+      photo.crop = crop;
+      photo.manual = true;
+      recut = true;
+    } else if (has("ratio") && ratio && photo.crop) {
+      const fitted = fitRatio(photo.crop, photo.size, ratio)!;
+      recut ||= !photo.manual || fitted.some((edge, i) => edge !== photo.crop![i]);
+      photo.crop = fitted;
+      photo.manual = true;
+    }
+    if (has("suggestion")) {
+      photo.ratio = "free";
+      photo.manual = false;
+      photo.crop = photo.suggested;
+      recut = true;
+    }
+    if (has("use")) {
+      photo.use = body.use as PhotoUse;
+      photo.fellBack = false;
+      recut ||= photo.use === "cutout" && photo.state === "failed";
+    }
+    if (recut) queue(photo);
+  }
+
+  return {
+    async create(sources: { input: Buffer; inboxId?: string }[]): Promise<PrepView> {
+      if (!sources.length) throw new HttpError(400, "Choose at least one photo.");
+      if (sources.length > GUI_MAX_PHOTO_COUNT) throw new HttpError(413, `Choose no more than ${GUI_MAX_PHOTO_COUNT} photos.`);
+      const id = randomUUID();
+      const dir = join(root, id);
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      try {
+        const sharp = (await import("sharp")).default;
+        const stored = await storePhotos(sources.map((source) => source.input), dir, 0);
+        const photos = await Promise.all(stored.map(async ({ path }, i): Promise<StoredPhoto> => {
+          const { width, height } = await sharp(path).metadata();
+          return {
+            id: `p${i + 1}`, base: path, path, turns: 0, size: [width, height], state: worker ? "waiting" : "done", use: worker ? "cutout" : "original",
+            crop: null, suggested: null, manual: false, ratio: "free", note: "", revision: 0, cutout: null, fellBack: false, inboxId: sources[i].inboxId,
+          };
+        }));
+        const prep: Prep = { id, dir, model: "BiRefNet", photos, changes: Promise.resolve(), building: false };
+        preps.set(id, prep);
+        pump();
+        return view(prep);
+      } catch (error) {
+        await rm(dir, { recursive: true, force: true });
+        throw error;
+      }
+    },
+
+    view: (id: string): PrepView => view(get(id)),
+
+    setModel: (id: string, model: unknown): Promise<PrepView> => change(id, (prep) => {
+      if (!CUT_MODELS.includes(model as CutModel)) throw new HttpError(400, "Unknown cutout model.");
+      if (prep.model === model) return;
+      prep.model = model as CutModel;
+      prep.photos.forEach(queue);
+    }),
+
+    changePhoto: (id: string, photoId: string, body: Record<string, unknown>): Promise<PrepView> =>
+      change(id, (prep) => changePhoto(prep, getPhoto(prep, photoId), body)),
+
+    async image(id: string, photoId: string, kind: string): Promise<{ bytes: Buffer; mimeType: string }> {
+      const photo = getPhoto(get(id), photoId);
+      const path = kind === "original" ? photo.path : kind === "cutout" ? photo.cutout : null;
+      if (!path) throw new HttpError(404, "Photo not found.");
+      try {
+        return { bytes: await readFile(path), mimeType: kind === "cutout" ? "image/png" : "image/jpeg" };
+      } catch {
+        throw new HttpError(404, "Photo not found."); // Replaced by a newer cut a moment ago.
+      }
+    },
+
+    async remove(id: string): Promise<void> {
+      const { dir } = get(id);
+      await change(id, () => { preps.delete(id); });
+      // A cut still running may hold a file open; whatever stays is swept at the next start.
+      await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
+    },
+
+    /** Hands the photos to an item. They are locked while `work` runs, dropped when it succeeds and kept when it fails. */
+    async handOver<T>(id: string, work: (photos: PrepHandover) => Promise<T>): Promise<T> {
+      const prep = get(id);
+      await change(id, () => {
+        if (prep.photos.some((photo) => photo.state === "waiting" || photo.state === "cutting")) {
+          throw new HttpError(409, "Still cutting out photos. Wait a moment.");
+        }
+        if (prep.photos.every((photo) => photo.use === "leave out")) throw new HttpError(400, "Keep at least one photo in the listing.");
+        prep.building = true;
+      });
+      try {
+        const listed = prep.photos.filter((photo) => photo.use !== "leave out");
+        const result = await work({
+          originals: prep.photos.map((photo) => photo.path),
+          listedCount: listed.length,
+          inboxIds: prep.photos.flatMap((photo) => photo.inboxId ?? []),
+          async store(dir, firstIndex) {
+            const added: UploadedPhoto[] = [];
+            try {
+              for (const [i, photo] of listed.entries()) {
+                const index = firstIndex + i;
+                if (photo.use === "cutout" && photo.cutout) {
+                  added.push(await storePhoto(await readFile(photo.cutout), dir, index));
+                } else {
+                  // Already a stored JPEG: copied, not compressed again.
+                  const file = photoFile(dir, index);
+                  await copyFile(photo.path, file.path);
+                  added.push(file);
+                }
+              }
+              return added;
+            } catch (error) {
+              for (const photo of added) await rm(photo.path, { force: true });
+              throw error;
+            }
+          },
+        });
+        preps.delete(id);
+        await rm(prep.dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
+        return result;
+      } finally {
+        prep.building = false;
+      }
+    },
+
+    async close(): Promise<void> {
+      closed = true;
+      await worker?.close();
+    },
+  };
+}
