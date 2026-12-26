@@ -1,13 +1,15 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, screen, shell } from "electron";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
-/** @type {{ close(): Promise<void> } | null} */
+/** The side panel: an item to copy and drag from, kept over the browser. @type {BrowserWindow | null} */
+let panelWindow = null;
+/** @type {{ url: string, photoPaths(draftId: string): string[], close(): Promise<void> } | null} */
 let gui = null;
 let stopping = false;
 
@@ -43,6 +45,57 @@ function isAppUrl(url) {
   }
 }
 
+function isPanelUrl(url) {
+  if (!gui || !URL.canParse(url)) return false;
+  const parsed = new URL(url);
+  return parsed.origin === new URL(gui.url).origin && parsed.pathname === "/panel";
+}
+
+/** Down the right edge of the screen the app is on. */
+function panelOptions(owner) {
+  const { x, y, width, height } = screen.getDisplayMatching(owner.getBounds()).workArea;
+  const panelWidth = 360;
+  return {
+    x: x + width - panelWidth,
+    y,
+    width: panelWidth,
+    height,
+    minWidth: 280,
+    minHeight: 400,
+    alwaysOnTop: true,
+    autoHideMenuBar: true,
+    icon: join(here, process.platform === "win32" ? "icon.ico" : "icon.png"),
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: false,
+      preload: join(here, "panel-preload.cjs"),
+    },
+  };
+}
+
+function setUpPanel(win) {
+  panelWindow = win;
+  win.on("closed", () => {
+    if (panelWindow === win) panelWindow = null;
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (event, target) => {
+    if (!isPanelUrl(target)) event.preventDefault();
+  });
+}
+
+ipcMain.on("drag-photos", (event, draftId, index) => {
+  if (!gui || event.sender !== panelWindow?.webContents) return;
+  const paths = gui.photoPaths(draftId);
+  const files = index === null ? paths : paths.slice(index, index + 1);
+  if (!files.length) return;
+  const photo = nativeImage.createFromPath(files[0]);
+  const icon = photo.isEmpty() ? nativeImage.createFromPath(join(here, "icon.png")) : photo;
+  event.sender.startDrag({ file: files[0], files, icon: icon.resize({ width: 96 }) });
+});
+
 async function openExternalHttps(url) {
   if (url.startsWith("https:")) await shell.openExternal(url);
 }
@@ -67,9 +120,11 @@ function createWindow(url) {
   });
   win.once("ready-to-show", () => win.show());
   win.webContents.setWindowOpenHandler(({ url: target }) => {
+    if (isPanelUrl(target)) return { action: "allow", overrideBrowserWindowOptions: panelOptions(win) };
     void openExternalHttps(target);
     return { action: "deny" };
   });
+  win.webContents.on("did-create-window", setUpPanel);
   win.webContents.on("will-navigate", (event, target) => {
     if (isAppUrl(target)) return;
     event.preventDefault();
@@ -99,6 +154,7 @@ async function boot() {
   mainWindow = createWindow(gui.url);
   mainWindow.on("closed", () => {
     mainWindow = null;
+    panelWindow?.close();
   });
 }
 

@@ -67,6 +67,7 @@
       "dist/**/*.js",
       "!dist/**/*.test.js",
       "desktop/main.mjs",
+      "desktop/panel-preload.cjs",
       "desktop/icon.png",
       "desktop/icon.ico",
       "!node_modules/@imgly/**",

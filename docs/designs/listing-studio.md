@@ -2,8 +2,8 @@
 
 **Goal:** phone photos become a finished listing (clean photos, every field filled) that lands in Vendoo's form.
 
-**Shape:** resell-agent's local app is the engine and holds one record per item. A Chrome extension is a thin
-front end for the crosslister. Vendoo is one removable adapter, because it is on trial (and owns posting for now).
+**Shape:** resell-agent's local app is the engine and holds one record per item. A side panel feeds the
+crosslister by copy and drag. Nothing is tied to Vendoo, because it is on trial (and owns posting for now).
 
 ## Decisions
 
@@ -27,17 +27,15 @@ Each phase is usable on its own and gets its own task-level plan before it is bu
 
 **Done when:** an item from a few photos shows every fillable field with its source and is still there next week.
 
-**Order (Sam, 2026-12-26):** 3 and 4 were built together. The extension is next.
+**Order (Sam, 2026-12-26):** 3 and 4 were built together, then 2.
 
-### 2. Chrome extension
-- **On hold for Sam's call (2026-12-26).** [Vendoo's terms](https://www.vendoo.co/terms) (updated 2023-11-02) bar access
-  "through automated or non-human means, whether through a bot, script or otherwise", with no exception for a person
-  pressing Save, and let Vendoo close an account without warning. The form has not been read.
-- After that call: read Vendoo's item form in your logged-in browser.
-- Pairing: the desktop app listens on a fixed port with a saved token and accepts only this extension.
-  (Today both port and token are random each launch.)
-- Side panel: pick an item, **Fill Vendoo**, including photos. Unfilled fields are listed. You press Save.
-- All Vendoo knowledge sits in one adapter file. Copy buttons remain as the fallback.
+### 2. Side panel (built 2026-12-26)
+- A narrow always-on-top window of the desktop app, beside Vendoo's form: click a value to copy it, drag the photos.
+  Blank fields are listed. It never touches Vendoo's page. Works for any crosslister.
+- **Why not the Chrome extension that fills the form:** [Vendoo's terms](https://www.vendoo.co/terms) (updated 2023-11-02)
+  bar access "through automated or non-human means, whether through a bot, script or otherwise", with no exception for a
+  person pressing Save, and let Vendoo close an account without warning. Sam chose the panel, and to ask Vendoo.
+  A yes in writing reopens the extension; until then no agent opens Vendoo in Sam's browser either.
 
 **Done when:** a real item reaches a saved Vendoo listing without retyping.
 

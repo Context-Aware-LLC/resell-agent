@@ -321,6 +321,6 @@ Steps:
 
 ## Not in this plan
 
-- The Chrome extension (phase 2), which comes next.
+- The side panel (phase 2), built separately.
 - Re-cropping photos already saved in an item. Remove and add again.
 - Keeping a half-finished prep after the app closes.

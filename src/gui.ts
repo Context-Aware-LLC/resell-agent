@@ -32,6 +32,7 @@ import { applyRuntimeSettings, resetRuntimeSettings, RUNTIME_SECRET_KEYS } from 
 import {
   GUI_MAX_IMAGE_PIXELS, GUI_MAX_PHOTO_COUNT, GUI_MAX_TOTAL_PHOTO_BYTES, HttpError, storePhotos, type UploadedPhoto,
 } from "./photo-store.js";
+import { renderPanel } from "./panel.js";
 import { createPrepStore, type PrepStore } from "./prep.js";
 import { INBOX_HTML, PREP_CSS, PREPARE_HTML } from "./prep-client.js";
 import { createPrepWorker, findPrepCommand, type PrepWorker } from "./prep-worker.js";
@@ -542,7 +543,10 @@ ${PREP_CSS}
     <div class="wrap item-page" data-view="item" hidden>
       <div class="drafts-head">
         <div><span class="eyebrow">Item</span><h2 id="item-title"></h2></div>
-        <button id="go-posting" type="button" style="flex-shrink:0">Post to marketplaces</button>
+        <div class="copy-actions">
+          <button id="open-panel" class="secondary" type="button">Side panel</button>
+          <button id="go-posting" type="button">Post to marketplaces</button>
+        </div>
       </div>
       <section class="card">
         <h3>Photos</h3>
@@ -627,6 +631,8 @@ ${PREP_CSS}
 </body>
 </html>`;
 }
+
+const PAGE_CSP = "default-src 'self'; img-src 'self' blob:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'";
 
 function securityHeaders(): Record<string, string> {
   return {
@@ -1333,6 +1339,18 @@ async function handlePhotoOrder(req: IncomingMessage, draftId: string, res: Serv
   sendJson(res, 200, serializedRecord(record));
 }
 
+/** The side panel's page for one item. */
+function handlePanel(draftId: string, res: ServerResponse): void {
+  const record = drafts.get(draftId);
+  if (!record) {
+    sendText(res, 404, "That item was deleted.");
+    return;
+  }
+  const { photos } = serializedRecord(record) as { photos: { url: string }[] };
+  const page = renderPanel({ draftId, general: generalListing(record.draft), fields: itemFields(record.draft), photos });
+  sendText(res, 200, page, "text/html; charset=utf-8", { "Content-Security-Policy": PAGE_CSP });
+}
+
 /** Shows a folder in the system file manager. An object so tests can swap it. */
 export const folderOpener = {
   open(dir: string): Promise<void> {
@@ -1475,6 +1493,8 @@ export interface GuiHandle {
   url: string;
   port: number;
   host: string;
+  /** An item's photo files in listing order, for the desktop app to drag. Empty when there is no such item. */
+  photoPaths(draftId: string): string[];
   close(): Promise<void>;
 }
 
@@ -1524,7 +1544,7 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
         }
         sendText(res, 200, renderPage(boot), "text/html; charset=utf-8", {
           "Set-Cookie": `gui_token=${apiToken}; Path=/; HttpOnly; SameSite=Strict`,
-          "Content-Security-Policy": "default-src 'self'; img-src 'self' blob:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
+          "Content-Security-Policy": PAGE_CSP,
         });
         return;
       }
@@ -1540,6 +1560,14 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
         }
       }
 
+      if (method === "GET" && url.pathname === "/panel") {
+        if (!authorized(req, apiToken)) {
+          sendText(res, 401, "Open the side panel from the app.");
+          return;
+        }
+        handlePanel(url.searchParams.get("id") ?? "", res);
+        return;
+      }
       if (method === "GET" && url.pathname === "/api/health") {
         sendJson(res, 200, { ok: true, drafts: drafts.size });
         return;
@@ -1696,5 +1724,6 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
     ? `http://${urlHost(host)}:${actualPort}/?gui_token=${encodeURIComponent(apiToken)}`
     : `http://${urlHost(host)}:${actualPort}`;
   console.log(`GUI listening on ${accessUrl}`);
-  return { url: accessUrl, port: actualPort, host, close };
+  const photoPaths = (draftId: string) => (drafts.get(draftId)?.photos ?? []).map((photo) => resolve(photo.path));
+  return { url: accessUrl, port: actualPort, host, photoPaths, close };
 }

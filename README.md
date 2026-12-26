@@ -339,6 +339,11 @@ blank, and size is never guessed. Editing a detail also updates the marketplace 
 that still had the old value. **eBay sold** and **Poshmark sold** open a search for
 what the item has sold for.
 
+**Side panel** opens the item in a narrow window that stays on top, to keep beside a
+crosslister's form. Click a value to copy it (a tick marks what you have copied) and drag
+the photos, one or all, onto the form. It never reads or touches the other site. Dragging
+needs the desktop app; with `npm run gui`, use **Folder**.
+
 Marketplace cards and publishing are on **Drafts & posting**. Its list shows every stored GUI draft, newest first, with its first
 photo, title, price, created time and each market's state (a published one links
 to the listing). **Open** loads a draft back into the review view to edit and

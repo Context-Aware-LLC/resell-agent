@@ -92,6 +92,15 @@ try {
   assert.equal(draft.attributes.dimensions, null, "stored shoes hide estimates in the GUI summary");
   assert.equal(draft.attributes.size, "37.5");
   assert.equal(draft.attributes.shippingWeightLb, 2.5);
+  // The side panel is for the signed-in app only, and the desktop app can look up an item's files.
+  assert.equal((await fetch(`${handle.url}/panel?id=${shoeId}`)).status, 401);
+  const openPanel = (id: string) => fetch(`${handle.url}/panel?id=${id}`, { headers: { Cookie: cookie.split(";")[0] } });
+  const panel = await openPanel(shoeId);
+  assert.equal(panel.status, 200);
+  assert.match(await panel.text(), /data-copy="size" data-value="37\.5"/);
+  assert.equal((await openPanel("nope")).status, 404);
+  assert.deepEqual(handle.photoPaths(shoeId), []);
+  assert.deepEqual(handle.photoPaths("nope"), []);
   const activityUrl = `${handle.url}/api/items/activity`;
   assert.equal((await fetch(activityUrl)).status, 401);
   const [first, second] = await Promise.all([1, 2].map(() => fetch(activityUrl, {
