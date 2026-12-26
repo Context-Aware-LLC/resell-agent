@@ -65,7 +65,9 @@ For "sources", say where each value came from: "notes" when the seller's notes s
 "photo" when it is readable or plainly visible in a photo (a label, a tag, the color,
 visible wear), "guess" when you estimated or inferred it. A size without a visible label
 or a note is null, so it is never a "guess". Material is "photo" only from a fabric or
-care label; judged by look, it is a "guess".
+care label; judged by look, it is a "guess". Flaws are "notes" only when the notes give
+every one of them. Write each value plainly: no "(per seller)", and "color" is the color's
+name alone.
 
 Reply with ONLY a JSON object, no prose, matching this shape:
 {

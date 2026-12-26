@@ -314,7 +314,15 @@ Saved items stay until you delete them. Only the leftovers of a build that never
 finished are cleaned up. A draft ID is saved in browser local storage so a refresh
 can recover it.
 
-The **Drafts** list shows every stored GUI draft, newest first, with its first
+Building a listing opens its **item page**: photos, one marketplace-neutral title and
+description to copy into a crosslister, and the item's details (category, brand, size,
+color, material, condition, flaws, measurements, weight, retail, price). Each detail
+shows where it came from: you, photo, looked up or guessed. One with no basis stays
+blank, and size is never guessed. Editing a detail also updates the marketplace cards
+that still had the old value. **eBay sold** and **Poshmark sold** open a search for
+what the item has sold for.
+
+Marketplace cards and publishing are on **Drafts & posting**. Its list shows every stored GUI draft, newest first, with its first
 photo, title, price, created time and each market's state (a published one links
 to the listing). **Open** loads a draft back into the review view to edit and
 publish; it keeps its draft ID, so its eBay SKU is unchanged and a published

@@ -13,14 +13,14 @@ const reply = (description: string) => JSON.stringify({ title: "Louboutin heels"
 const parts = (p: Partial<DescriptionParts>) =>
   JSON.stringify({ title: "Louboutin heels", summary: "Louboutin pumps, EU 37.5.", details: [], flaws: [], closing: "", ...p });
 
-// The general listing: one neutral text, no source labels in the prompt, title kept to 80 characters.
+// The general listing: one neutral text, no source labels in the prompt, title cut to 80 characters at a word.
 {
   const general = await generateGeneral({ ...attrs, sources: { brand: "guessed" } }, async (_system, messages) => {
     assert.match(String(messages[0].content), /every marketplace/);
     assert.doesNotMatch(String(messages[0].content), /"sources"/);
-    return JSON.stringify({ title: "x".repeat(100), description: "Scuffed heel tips." });
+    return JSON.stringify({ title: `${"x".repeat(70)} black heels`, description: "Scuffed heel tips." });
   });
-  assert.deepStrictEqual(general, { title: "x".repeat(80), description: "Scuffed heel tips." });
+  assert.deepStrictEqual(general, { title: `${"x".repeat(70)} black`, description: "Scuffed heel tips." });
 }
 
 // All platform prompts exclude legacy shoe estimates but retain the tagged size.

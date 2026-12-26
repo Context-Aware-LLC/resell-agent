@@ -17,9 +17,8 @@ front end for the crosslister. Vendoo is one removable adapter, because it is on
 
 Each phase is usable on its own and gets its own task-level plan before it is built.
 
-### 1. Complete, lasting items
-- Stop expiring unpublished drafts. Today the app deletes them 24 hours after the last change (`src/gui.ts`, sweep),
-  which would lose every item posted through Vendoo.
+### 1. Complete, lasting items (built 2026-12-25)
+- Unpublished drafts no longer expire; they used to be deleted 24 hours after the last change.
 - One general listing (title, description) for the crosslister, beside the per-market ones.
 - Full field set: category, brand, size, color, material, condition, flaws, measurements, weight, retail, price.
   Each carries a source: you / photo / looked up / guessed.

@@ -266,7 +266,7 @@ function renderPage(boot: GuiBootState): string {
     .eyebrow { display: block; margin-bottom: 0.85rem; color: var(--gold); font-size: 0.72rem; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; }
     form { display: grid; gap: 0.95rem; }
     label { display: grid; gap: 0.4rem; font-size: 0.88rem; font-weight: 600; letter-spacing: 0.02em; }
-    input[type="text"], input[type="url"], input[type="number"], input[type="password"], select, textarea {
+    input:not([type]), input[type="text"], input[type="url"], input[type="number"], input[type="password"], select, textarea {
       width: 100%;
       border: 1px solid var(--line);
       border-radius: var(--radius);
@@ -320,6 +320,8 @@ function renderPage(boot: GuiBootState): string {
     #global-status[data-kind="error"] { color: var(--red); }
     .item-page:not([hidden]) { display: grid; gap: clamp(1rem, 2vw, 1.5rem); }
     .item-page .drafts-head { margin: 0; }
+    #sold-searches { margin: 0.9rem 0 1.2rem; }
+    #summary h3 { margin: 1.4rem 0 0.6rem; font-size: 1.1rem; }
     .item-general { display: grid; gap: 0.9rem; }
     .item-general > div { display: grid; gap: 0.5rem; justify-items: start; }
     .item-general label { width: 100%; }
@@ -423,7 +425,6 @@ function renderPage(boot: GuiBootState): string {
     .form-note { border: 1px dashed var(--gold-ink); border-radius: var(--radius); padding: 1rem; margin-top: 1.25rem; background: var(--surface-2); }
     .copy-mode-note { border-color: var(--blue); }
     #publish-panel[hidden] { display: none; }
-    #draft-meta { margin-bottom: 1rem; color: var(--muted); font-size: 0.9rem; }
     .grid.solo { grid-template-columns: 1fr; }
     @media (max-width: 960px) { .grid { grid-template-columns: 1fr; }.two-col { grid-template-columns: 1fr; } }
   </style>
@@ -529,7 +530,7 @@ function renderPage(boot: GuiBootState): string {
     <div class="wrap item-page" data-view="item" hidden>
       <div class="drafts-head">
         <div><span class="eyebrow">Item</span><h2 id="item-title"></h2></div>
-        <button id="go-posting" type="button">Post to marketplaces</button>
+        <button id="go-posting" type="button" style="flex-shrink:0">Post to marketplaces</button>
       </div>
       <section class="card">
         <h3>Photos</h3>

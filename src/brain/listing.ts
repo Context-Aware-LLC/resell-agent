@@ -119,12 +119,13 @@ const systemFor = (attrs: ItemAttributes): string =>
 const GENERAL =
   "One listing reused as is on every marketplace, through a crossposting tool. Title up to 80 characters: brand, item, " +
   "size, color, key terms buyers search. Description is plain and scannable: what it is, material, size and " +
-  "measurements when known, condition, and every flaw. No emojis, hashtags, price, or marketplace names.";
+  "measurements when known, condition, and every flaw. Leave out anything unknown instead of saying " +
+  "it is unknown, and add no closing lines, policies or requests to the buyer. No emojis, hashtags, price, or marketplace names.";
 
 export async function generateGeneral(attrs: ItemAttributes, ask: Ask = complete): Promise<GeneralListing> {
   const content = `Platform rules: ${GENERAL}\n\nAttributes: ${JSON.stringify(facts(attrs))}\n\n${REPLY}\nWrite the listing as JSON.`;
   const { title, description } = parseJson<Reply>(await ask(systemFor(attrs), [{ role: "user", content }], 2500));
-  return { title: title.slice(0, 80), description };
+  return { title: title.length > 80 ? title.slice(0, 81).replace(/\s+\S*$/, "").slice(0, 80) : title, description };
 }
 
 export async function generateListing(
