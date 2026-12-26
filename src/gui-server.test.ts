@@ -7,6 +7,8 @@ import { join } from "node:path";
 
 const dir = mkdtempSync(join(tmpdir(), "resell-agent-gui-server-"));
 process.env.GUI_DATA_DIR = dir;
+const phone = mkdtempSync(join(tmpdir(), "resell-agent-gui-phone-"));
+process.env.PHONE_PHOTOS_DIR = phone;
 process.env.GUI_ALLOW_REMOTE = "";
 process.env.GUI_HOST = "";
 process.env.EBAY_ENV = "sandbox";
@@ -88,10 +90,36 @@ try {
   assert.deepEqual(first, second);
   assert.deepEqual(first.items[shoeId].data, { watchers: 2, offersEnabled: true, pendingOfferIds: ["123"] });
   assert.deepEqual(ebayCalls, ["GetItem", "GetBestOffers"]);
+
+  // The phone inbox: photos without their paths, small previews, and hiding.
+  const headers = { Cookie: cookie.split(";")[0] };
+  const inboxUrl = `${handle.url}/api/inbox`;
+  assert.equal((await fetch(inboxUrl)).status, 401);
+  const readInbox = async () => (await fetch(inboxUrl, { headers })).json() as Promise<{ folder: string; found: boolean; photos: Record<string, unknown>[] }>;
+  assert.deepEqual(await readInbox(), { folder: phone, found: true, photos: [] });
+  const sharp = (await import("sharp")).default;
+  await sharp({ create: { width: 900, height: 600, channels: 3, background: "#456" } }).jpeg().toFile(join(phone, "shirt.jpg"));
+  await readInbox();
+  const [photo] = (await readInbox()).photos;
+  assert.deepEqual(Object.keys(photo).sort(), ["earlier", "id", "name", "takenAt", "url"]);
+  assert.equal(photo.earlier, false);
+  const preview = await fetch(handle.url + photo.url, { headers });
+  assert.equal(preview.headers.get("content-type"), "image/jpeg");
+  const size = await sharp(Buffer.from(await preview.arrayBuffer())).metadata();
+  assert.deepEqual([size.width, size.height], [360, 240]);
+  assert.equal((await fetch(handle.url + photo.url)).status, 401);
+  assert.equal((await fetch(`${inboxUrl}/photo/nope`, { headers })).status, 404);
+  const hide = (ids: unknown) => fetch(`${inboxUrl}/hide`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
+  assert.equal((await hide("x")).status, 400);
+  assert.equal((await hide([photo.id])).status, 200);
+  assert.equal((await readInbox()).photos[0].earlier, true);
+  await rm(phone, { recursive: true, force: true });
+  assert.deepEqual(await readInbox(), { folder: phone, found: false, photos: [] });
   console.log("gui-server.test ok");
 } finally {
   globalThis.fetch = realFetch;
   await handle.close();
   await handle.close();
   await rm(dir, { recursive: true, force: true });
+  await rm(phone, { recursive: true, force: true });
 }

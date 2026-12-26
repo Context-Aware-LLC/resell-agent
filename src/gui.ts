@@ -23,6 +23,7 @@ import { prefillStock, RESELL_DIR, type PrefillStock } from "./batch.js";
 import { lazyDepopSession } from "./depop-fill.js";
 import { buildGuiScript, type GuiBootState } from "./gui-client.js";
 import { ACTIVITY_POLL_MS, createItemActivityReader } from "./gui-activity.js";
+import { createInbox, phoneFolder, type Inbox } from "./inbox.js";
 import { draftListRows, isGuiDraftId, unmappedByMarket } from "./gui-drafts.js";
 import { applyItemEdits, generalListing, itemFields, soldSearches } from "./item-fields.js";
 import { estimatedItemDimensions, ITEM_TYPES, ITEM_TYPE_LABELS } from "./item-type.js";
@@ -61,6 +62,8 @@ const GUI_MAX_JSON_BYTES = 2 * 1024 * 1024;
 const GUI_MAX_IMAGE_PIXELS = 40_000_000;
 let activeGuiServer: ReturnType<typeof createServer> | null = null;
 export const activePublishes = new Set<string>();
+/** The phone's photo folder; set when the GUI starts. */
+let inbox: Inbox;
 /** Drafts Sam deleted this process: a save still in flight for one must not re-create its folder. */
 const deletedDrafts = new Set<string>();
 
@@ -651,6 +654,17 @@ function sendText(
 ): void {
   res.writeHead(status, { ...securityHeaders(), "Content-Type": contentType, ...extra });
   res.end(text);
+}
+
+/** `fixed`: this address always shows the same picture, so the browser may keep it. */
+function sendImage(res: ServerResponse, bytes: Buffer, contentType: string, fixed = false): void {
+  res.writeHead(200, {
+    ...securityHeaders(),
+    ...(fixed ? { "Cache-Control": "private, max-age=86400, immutable" } : {}),
+    "Content-Type": contentType,
+    "Content-Length": String(bytes.length),
+  });
+  res.end(bytes);
 }
 
 async function savePhoto(file: File, dir: string, index: number): Promise<UploadedPhoto> {
@@ -1345,12 +1359,39 @@ async function handleDraftPhoto(res: ServerResponse, draftId: string, indexStr: 
     sendText(res, 404, "Photo not found");
     return;
   }
-  res.writeHead(200, {
-    ...securityHeaders(),
-    "Content-Type": photo.mimeType,
-    "Content-Length": String(bytes.length),
-  });
-  res.end(bytes);
+  sendImage(res, bytes, photo.mimeType);
+}
+
+async function handleInbox(res: ServerResponse): Promise<void> {
+  const folder = phoneFolder();
+  const found = await stat(folder).then((info) => info.isDirectory(), () => false);
+  const photos = (await inbox.list()).map(({ id, name, takenAt, earlier }) => ({ id, name, takenAt, earlier, url: `/api/inbox/photo/${id}` }));
+  sendJson(res, 200, { folder, found, photos });
+}
+
+async function handleInboxPhoto(res: ServerResponse, id: string): Promise<void> {
+  let bytes: Buffer;
+  try {
+    const [photo] = await inbox.find([id]);
+    const sharp = (await import("sharp")).default;
+    bytes = await sharp(photo.path, { limitInputPixels: GUI_MAX_IMAGE_PIXELS }).rotate().resize(360, 360, { fit: "inside" }).jpeg({ quality: 80 }).toBuffer();
+  } catch {
+    sendText(res, 404, "Photo not found");
+    return;
+  }
+  sendImage(res, bytes, "image/jpeg", true);
+}
+
+async function handleInboxHide(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  await inbox.markUsed(inboxIds((await parseJsonBody(req)).ids));
+  sendJson(res, 200, { ok: true });
+}
+
+function inboxIds(value: unknown): string[] {
+  if (!Array.isArray(value) || !value.length || !value.every((id) => typeof id === "string" && /^[0-9a-f]{40}$/.test(id))) {
+    throw new HttpError(400, "Pick at least one photo from the phone folder.");
+  }
+  return [...new Set(value as string[])];
 }
 
 function bootState(): GuiBootState {
@@ -1425,6 +1466,7 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
   await chmod(DATA_DIR, 0o700);
   await cleanupAbandonedBuilds();
   await loadDraftRecords();
+  inbox = createInbox(phoneFolder(), join(DATA_DIR, "inbox.json"));
   const boot = bootState();
   const readItemActivity = createItemActivityReader();
   let actualPort = listenPort;
@@ -1500,6 +1542,20 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
         return;
       }
       const parts = url.pathname.split("/").filter(Boolean);
+      if (parts[0] === "api" && parts[1] === "inbox") {
+        if (parts.length === 2 && method === "GET") {
+          await handleInbox(res);
+          return;
+        }
+        if (parts.length === 3 && parts[2] === "hide" && method === "POST") {
+          await handleInboxHide(req, res);
+          return;
+        }
+        if (parts.length === 4 && parts[2] === "photo" && method === "GET") {
+          await handleInboxPhoto(res, parts[3]);
+          return;
+        }
+      }
       if (parts[0] === "api" && parts[1] === "draft" && parts.length >= 3) {
         let draftId: string;
         try {

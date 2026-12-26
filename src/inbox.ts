@@ -1,0 +1,114 @@
+// The phone's photo folder, read only: which photos are there, and which ones already went into an item.
+import { createHash } from "node:crypto";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname, extname, join } from "node:path";
+
+export interface InboxPhoto { id: string; name: string; takenAt: string; path: string; earlier: boolean }
+export interface Inbox {
+  /** Newest first; [] when the folder is missing. */
+  list(): Promise<InboxPhoto[]>;
+  /** In the order asked; throws if one is gone. */
+  find(ids: string[]): Promise<InboxPhoto[]>;
+  markUsed(ids: string[]): Promise<void>;
+}
+
+const EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"]);
+
+export function phoneFolder(env: NodeJS.ProcessEnv = process.env): string {
+  return env.PHONE_PHOTOS_DIR?.trim() || join(homedir(), "Downloads", "Mobile Devices");
+}
+
+export function createInbox(folder: string, stateFile: string): Inbox {
+  let used: Set<string> | null = null;
+  /** What the previous look saw: a photo still being copied has a new id at every look. */
+  let lastSeen = new Set<string>();
+  let writing: Promise<void> = Promise.resolve();
+
+  /** null when the folder is missing. Empty files are left out: they are copies that have not started. */
+  async function scan(): Promise<Omit<InboxPhoto, "earlier">[] | null> {
+    let entries;
+    try {
+      entries = await readdir(folder, { withFileTypes: true });
+    } catch {
+      return null;
+    }
+    const photos = await Promise.all(entries
+      .filter((entry) => entry.isFile() && EXTENSIONS.has(extname(entry.name).toLowerCase()))
+      .map(async ({ name }) => {
+        const path = join(folder, name);
+        try {
+          const { size, mtimeMs } = await stat(path);
+          if (!size) return null;
+          const id = createHash("sha1").update(`${name}\n${size}\n${mtimeMs}`).digest("hex");
+          return { id, name, takenAt: new Date(mtimeMs).toISOString(), path };
+        } catch {
+          return null; // It was moved or deleted between the two reads.
+        }
+      }));
+    return photos
+      .filter((photo) => photo !== null)
+      .sort((a, b) => b.takenAt.localeCompare(a.takenAt) || b.name.localeCompare(a.name));
+  }
+
+  function save(ids: Set<string>): Promise<void> {
+    writing = writing.catch(() => undefined).then(async () => {
+      await mkdir(dirname(stateFile), { recursive: true });
+      const temporary = `${stateFile}.tmp`;
+      try {
+        await writeFile(temporary, JSON.stringify([...ids]), { mode: 0o600 });
+        await rename(temporary, stateFile);
+      } finally {
+        await rm(temporary, { force: true });
+      }
+    });
+    return writing;
+  }
+
+  async function usedIds(present: string[]): Promise<Set<string>> {
+    if (used) return used;
+    let ids: Set<string>;
+    let firstRun = false;
+    try {
+      const stored: unknown = JSON.parse(await readFile(stateFile, "utf8"));
+      ids = new Set(Array.isArray(stored) ? stored.filter((id) => typeof id === "string") : []);
+    } catch (error) {
+      // Only a file that does not exist is a first run. An unreadable one is left alone until a photo is used.
+      firstRun = (error as NodeJS.ErrnoException).code === "ENOENT";
+      ids = new Set(firstRun ? present : []);
+    }
+    // Two first looks at once: the one that got here first stands.
+    if (used) return used;
+    used = ids;
+    if (firstRun) await save(ids);
+    return ids;
+  }
+
+  return {
+    async list() {
+      const photos = await scan();
+      if (!photos) return [];
+      const ids = await usedIds(photos.map((photo) => photo.id));
+      const settled = lastSeen;
+      lastSeen = new Set(photos.map((photo) => photo.id));
+      return photos
+        .filter((photo) => ids.has(photo.id) || settled.has(photo.id))
+        .map((photo) => ({ ...photo, earlier: ids.has(photo.id) }));
+    },
+    async find(wanted) {
+      const photos = (await scan()) ?? [];
+      const ids = await usedIds(photos.map((photo) => photo.id));
+      const byId = new Map(photos.map((photo) => [photo.id, photo]));
+      return wanted.map((id) => {
+        const photo = byId.get(id);
+        if (!photo) throw new Error("A photo is no longer in the phone folder. Refresh and pick again.");
+        return { ...photo, earlier: ids.has(id) };
+      });
+    },
+    async markUsed(wanted) {
+      const ids = await usedIds(((await scan()) ?? []).map((photo) => photo.id));
+      for (const id of wanted) ids.add(id);
+      await save(ids);
+    },
+  };
+}
