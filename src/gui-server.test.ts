@@ -62,6 +62,13 @@ try {
   const checked = (name: string) => [...html.matchAll(new RegExp(`name="${name}" value="(\\w+)"( checked)?`, "g"))].map((m) => `${m[1]}:${m[2] ? "on" : "off"}`).sort();
   assert.deepEqual(checked("platforms"), ["depop:on", "ebay:on", "poshmark:on"]);
   assert.deepEqual(checked("publish-platforms"), ["depop:off", "ebay:on", "poshmark:off"]);
+  // The item and its marketplace cards are on separate pages.
+  const page = (view: string) => [...html.matchAll(new RegExp(`data-view="${view}"[\\s\\S]*?(?=data-view=|</main>)`, "g"))].map((m) => m[0]).join("");
+  for (const id of ["draft-photos", "item-general", "item-fields", "sold-searches"]) assert.match(page("item"), new RegExp(`id="${id}"`));
+  for (const id of ["listing-cards", "ebay-section", "publish-all", "drafts-list"]) assert.match(page("drafts"), new RegExp(`id="${id}"`));
+  assert.doesNotMatch(page("listing"), /publish-all|item-fields/);
+  // Every element the script looks up by id is on the page.
+  for (const [, id] of html.matchAll(/getElementById\('([\w-]+)'\)/g)) assert.match(html, new RegExp(`id="${id}"`), `#${id} exists`);
   const cookie = response.headers.get("set-cookie") ?? "";
   assert.match(cookie, /gui_token=/);
   assert.match(cookie, /HttpOnly/i);

@@ -24,6 +24,7 @@ import { lazyDepopSession } from "./depop-fill.js";
 import { buildGuiScript, type GuiBootState } from "./gui-client.js";
 import { ACTIVITY_POLL_MS, createItemActivityReader } from "./gui-activity.js";
 import { draftListRows, isGuiDraftId, unmappedByMarket } from "./gui-drafts.js";
+import { applyItemEdits, generalListing, itemFields, soldSearches } from "./item-fields.js";
 import { estimatedItemDimensions, ITEM_TYPES, ITEM_TYPE_LABELS } from "./item-type.js";
 import { API_PLATFORMS, GUI_PLATFORMS, mergeEditableListingFields, validatePlatformSelection } from "./gui-validation.js";
 import { applyRuntimeSettings, resetRuntimeSettings, RUNTIME_SECRET_KEYS } from "./runtime-settings.js";
@@ -251,12 +252,6 @@ function renderPage(boot: GuiBootState): string {
     [data-view][hidden] { display: none !important; }
     .brand span { font-size: 0.6rem; letter-spacing: 0.34em; text-transform: uppercase; color: var(--gold-ink); margin-top: 5px; }
     main { padding: clamp(1rem, 3vw, 2rem) 0 clamp(3.5rem, 7vw, 7rem); }
-    .steps { display: flex; align-items: center; gap: clamp(1rem, 4vw, 3.5rem); padding: 1rem 0 2.25rem; border-bottom: 1px solid var(--line); color: var(--muted); }
-    .step { display: inline-flex; align-items: center; gap: 0.6rem; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; }
-    .step b { color: var(--gold-ink); font-family: var(--serif); font-size: 1.1rem; font-weight: 600; letter-spacing: 0; }
-    .step.is-active { color: var(--ink); }
-    .step.is-active b { color: var(--plum); }
-    .step + .step::before { content: '—'; color: var(--line-dark); margin-right: clamp(0.35rem, 1vw, 1rem); }
     .grid { display: grid; gap: clamp(1rem, 2vw, 1.5rem); grid-template-columns: minmax(0, 1.15fr) minmax(17rem, 0.85fr); align-items: start; }
     .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: clamp(1.05rem, 2vw, 1.55rem); box-shadow: 0 18px 40px -32px oklch(0.2 0.03 312 / 0.35); }
     .grid > .card:first-child { background: var(--aubergine); color: oklch(0.9 0.01 312); border-color: var(--aubergine); box-shadow: 0 30px 60px -36px oklch(0.1 0.04 312 / 0.65); }
@@ -320,14 +315,19 @@ function renderPage(boot: GuiBootState): string {
     .grid > .card:first-child button.secondary { color: var(--gold); border-color: var(--gold); }
     .grid > .card:first-child button.secondary:hover { background: var(--gold); color: var(--aubergine); }
     button:disabled { opacity: 0.55; cursor: not-allowed; }
-    #global-status { margin-top: 1.1rem; padding: 0.75rem 0; border-top: 1px solid var(--line-dark); color: oklch(0.82 0.015 312); font-size: 0.9rem; }
-    #global-status[data-kind="success"] { color: var(--gold); }
-    #global-status[data-kind="error"] { color: oklch(0.78 0.12 25); }
-    #global-status[data-kind="info"] { color: oklch(0.82 0.015 312); }
-    #publish-note { margin-top: 0.75rem; font-size: 0.9rem; color: var(--muted); }
-    #publish-note[hidden] { display: none; }
-    #publish-note[data-kind="success"] { color: var(--green); }
-    #publish-note[data-kind="error"] { color: var(--red); }
+    #global-status { padding-bottom: 0.7rem; color: var(--muted); font-size: 0.88rem; overflow-wrap: anywhere; }
+    #global-status[data-kind="success"] { color: var(--green); }
+    #global-status[data-kind="error"] { color: var(--red); }
+    .item-page:not([hidden]) { display: grid; gap: clamp(1rem, 2vw, 1.5rem); }
+    .item-page .drafts-head { margin: 0; }
+    .item-general { display: grid; gap: 0.9rem; }
+    .item-general > div { display: grid; gap: 0.5rem; justify-items: start; }
+    .item-general label { width: 100%; }
+    .item-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 1rem; align-items: start; }
+    .field-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+    .source { color: var(--muted); font-size: 0.7rem; font-weight: 500; }
+    .source[data-source="guessed"] { color: var(--gold-ink); }
+    .source[data-source="you"] { color: var(--green); }
     .photo-strip { display: grid; gap: 0.45rem; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
     .photo-strip[hidden] { display: none; }
     .thumb { margin: 0; border: 1px solid var(--line-dark); border-radius: var(--radius); overflow: hidden; background: var(--aubergine-2); }
@@ -424,9 +424,8 @@ function renderPage(boot: GuiBootState): string {
     .copy-mode-note { border-color: var(--blue); }
     #publish-panel[hidden] { display: none; }
     #draft-meta { margin-bottom: 1rem; color: var(--muted); font-size: 0.9rem; }
-    .grid > .card:nth-child(2) { position: sticky; top: 5.6rem; }
-    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; }.two-col { grid-template-columns: 1fr; } .steps { gap: 0.8rem; justify-content: space-between; } .step { font-size: 0.62rem; letter-spacing: 0.08em; } .step + .step::before { display: none; } .grid > .card:nth-child(2) { position: static; } }
-    @media (max-width: 560px) { .steps { align-items: flex-start; } .step { flex-direction: column; gap: 0.2rem; text-align: center; } }
+    .grid.solo { grid-template-columns: 1fr; }
+    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; }.two-col { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -438,20 +437,14 @@ function renderPage(boot: GuiBootState): string {
       </div>
       <nav class="app-nav" aria-label="Main">
         <button id="nav-new" type="button" data-nav="listing">New listing</button>
-        <button id="nav-drafts" type="button" data-nav="drafts">Drafts</button>
         <button id="nav-items" type="button" data-nav="items">Items</button>
+        <button id="nav-drafts" type="button" data-nav="drafts">Drafts &amp; posting</button>
       </nav>
     </div>
+    <div class="wrap"><div id="global-status" data-kind="info" role="status">Choose photos to begin.</div></div>
   </header>
   <main>
-    <div class="wrap" data-view="listing">
-      <nav class="steps" aria-label="Listing workflow">
-        <span class="step is-active"><b>01</b> Read</span>
-        <span class="step"><b>02</b> Consider</span>
-        <span class="step"><b>03</b> Place</span>
-      </nav>
-    </div>
-    <div class="wrap grid" data-view="listing">
+    <div class="wrap grid solo" data-view="listing">
       <section class="card">
         <span class="eyebrow">Resale, considered</span>
         <h1>Photograph the piece.<br><em>Receive the listing.</em></h1>
@@ -518,14 +511,8 @@ function renderPage(boot: GuiBootState): string {
             <button id="build-draft" type="submit">Build draft</button>
           </div>
         </form>
-        <div id="global-status" data-kind="info">Choose photos to begin.</div>
       </section>
 
-      <section class="card">
-        <span class="eyebrow">02 / Market</span>
-        <h2>Draft summary</h2>
-        <div id="summary"><p class="muted">Build a draft to see pricing and comparisons.</p></div>
-      </section>
     </div>
     <section class="wrap" data-view="items" hidden aria-labelledby="items-heading">
       <div class="drafts-head">
@@ -539,38 +526,40 @@ function renderPage(boot: GuiBootState): string {
       </div>
       <div id="items-grid" class="items-grid" aria-live="polite"></div>
     </section>
-    <div class="wrap drafts-layout" data-view="drafts" hidden>
-      <aside id="drafts-filters" class="card drafts-filters" aria-label="Filter drafts">
-        <fieldset>
-          <legend>Platform</legend>
-          ${filterChecks("platform", boot.platforms.map((p) => [p, labels[p]]))}
-        </fieldset>
-        <fieldset>
-          <legend>Item type</legend>
-          ${filterChecks("type", ITEM_TYPES.map((t) => [t, ITEM_TYPE_LABELS[t]]))}
-        </fieldset>
-        <button id="clear-filters" class="secondary small" type="button" hidden>Clear filters</button>
-      </aside>
-      <section id="drafts-panel" class="card" aria-labelledby="drafts-heading">
-        <div class="drafts-head">
-          <div><span class="eyebrow">Saved</span><h2 id="drafts-heading">Drafts</h2></div>
-          <button id="refresh-drafts" class="secondary small" type="button">Refresh</button>
-        </div>
-        <div id="drafts-list" class="drafts-list"><p class="muted">Loading drafts...</p></div>
+    <div class="wrap item-page" data-view="item" hidden>
+      <div class="drafts-head">
+        <div><span class="eyebrow">Item</span><h2 id="item-title"></h2></div>
+        <button id="go-posting" type="button">Post to marketplaces</button>
+      </div>
+      <section class="card">
+        <h3>Photos</h3>
+        <p class="muted">The first photo is the cover. If this item is already on eBay, changes here reach it when you use <strong>Update eBay listing</strong>.</p>
+        <div id="draft-photos" class="draft-photos"></div>
+        <label>Add photos<input id="add-photos" type="file" accept="image/jpeg,image/png,image/webp" multiple /></label>
+      </section>
+      <section class="card">
+        <h3>Listing</h3>
+        <p class="muted">One text for any marketplace or crosslister. Each marketplace has its own version under Drafts &amp; posting.</p>
+        <div id="item-general" class="item-general"></div>
+      </section>
+      <section class="card">
+        <h3>Details</h3>
+        <p class="muted">Each shows where it came from. Changing one updates the marketplace cards, but not the wording of a title or description.</p>
+        <div id="item-fields" class="item-fields"></div>
+      </section>
+      <section class="card">
+        <h3>What it sells for</h3>
+        <div id="sold-searches" class="copy-actions"></div>
+        <div id="summary"></div>
       </section>
     </div>
-    <div class="wrap" data-view="listing">
+    <div class="wrap" data-view="drafts" hidden>
       <section id="publish-panel" class="card" hidden>
-        <span class="eyebrow">03 / Place</span>
-        <h2>Review and publish</h2>
-        <div id="draft-meta"></div>
+        <div class="drafts-head">
+          <div><span class="eyebrow">Post</span><h2 id="draft-meta"></h2></div>
+          <button id="edit-item" class="secondary small" type="button">Edit item</button>
+        </div>
         <div id="copy-mode-note" class="form-note copy-mode-note" hidden><strong>Copy/paste mode.</strong> eBay was not selected, so no eBay credentials or eBay comps were used. Set a price manually if needed, then use each platform's <strong>Copy listing</strong> button to paste the title, description, price, and condition into its marketplace.</div>
-        <section style="margin:1rem 0;">
-          <h3>Photos</h3>
-          <p class="muted">The first photo is the cover. If this item is already on eBay, changes here reach it when you use <strong>Update eBay listing</strong>.</p>
-          <div id="draft-photos" class="draft-photos"></div>
-          <label>Add photos<input id="add-photos" type="file" accept="image/jpeg,image/png,image/webp" multiple /></label>
-        </section>
         <div id="listing-cards" class="listing-grid"></div>
         <section id="ebay-section" class="form-note" hidden>
           <h3>eBay publish settings</h3>
@@ -597,8 +586,27 @@ function renderPage(boot: GuiBootState): string {
         <div class="actions" style="margin-top:1rem;">
           <button id="publish-all" type="button">Publish</button>
         </div>
-        <div id="publish-note" data-kind="info" role="status" hidden></div>
         <div id="publish-results" class="results"></div>
+      </section>
+    </div>
+    <div class="wrap drafts-layout" data-view="drafts" hidden>
+      <aside id="drafts-filters" class="card drafts-filters" aria-label="Filter drafts">
+        <fieldset>
+          <legend>Platform</legend>
+          ${filterChecks("platform", boot.platforms.map((p) => [p, labels[p]]))}
+        </fieldset>
+        <fieldset>
+          <legend>Item type</legend>
+          ${filterChecks("type", ITEM_TYPES.map((t) => [t, ITEM_TYPE_LABELS[t]]))}
+        </fieldset>
+        <button id="clear-filters" class="secondary small" type="button" hidden>Clear filters</button>
+      </aside>
+      <section id="drafts-panel" class="card" aria-labelledby="drafts-heading">
+        <div class="drafts-head">
+          <div><span class="eyebrow">Saved</span><h2 id="drafts-heading">Drafts</h2></div>
+          <button id="refresh-drafts" class="secondary small" type="button">Refresh</button>
+        </div>
+        <div id="drafts-list" class="drafts-list"><p class="muted">Loading drafts...</p></div>
       </section>
     </div>
   </main>
@@ -726,6 +734,9 @@ function serializedRecord(record: DraftRecord): Record<string, unknown> {
     ebay: record.ebay,
     guiSkuPrefix: record.guiSkuPrefix,
     unmapped: unmappedByMarket(record.draft),
+    fields: itemFields(record.draft),
+    general: generalListing(record.draft),
+    soldSearches: soldSearches(record.draft.attributes),
   };
 }
 
@@ -958,7 +969,7 @@ async function handleDraft(req: IncomingMessage, res: ServerResponse): Promise<v
       photos.push(photo);
     }
     const photoPaths = photos.map((photo) => photo.path);
-    const draft = await buildDraft(photoPaths, notes, platforms);
+    const draft = await buildDraft(photoPaths, notes, platforms, undefined, { general: true });
     const now = new Date().toISOString();
     const record: DraftRecord = {
       draftId,
@@ -996,7 +1007,14 @@ async function handleDraftEdit(req: IncomingMessage, draftId: string, res: Serve
   }
   const body = await parseJsonBody(req);
   const edits = body.edits === undefined ? [] : body.edits;
-  const merged = mergeClientEdits(record.draft, edits);
+  let merged = mergeClientEdits(record.draft, edits);
+  if (body.item !== undefined) {
+    try {
+      merged = applyItemEdits(merged, body.item);
+    } catch (error) {
+      throw new HttpError(400, String(error instanceof Error ? error.message : error));
+    }
+  }
   const ebay = body.ebay === undefined ? undefined : normalizedEbaySettings(body.ebay);
   record.draft = merged;
   if (ebay !== undefined) record.ebay = ebay;

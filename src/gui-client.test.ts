@@ -58,6 +58,21 @@ for (const state of ["unknown", "filling"]) {
   assert.equal(attrs["drafts:aria-current"], null);
 }
 
+// The item page sends only what differs from the server's copy, so an untouched value keeps its source.
+{
+  const input = (dataset: object, value: string) => ({ dataset, value });
+  const fields = [input({ itemField: "brand" }, " Coach "), input({ itemField: "flaws" }, "Scuff\nStain"), input({ itemField: "size" }, "M")];
+  const general = [input({ general: "title" }, "Coach tote"), input({ general: "description" }, "Line one\nLine two")];
+  const state = { itemSaved: { brand: "Coach", flaws: "Scuff\r\nStain", size: "" }, generalSaved: { title: "Coach tote", description: "Line one\r\nLine two" } };
+  const els = { itemFields: { querySelectorAll: () => fields }, itemGeneral: { querySelectorAll: () => general } };
+  const collect = new Function("state", "els", `${source("function sameText(")}\n${source("function collectItemEdits(")}\nreturn collectItemEdits;`)(state, els) as () => unknown;
+  assert.deepEqual(collect(), { fields: { size: "M" } });
+  fields[2].value = "";
+  assert.equal(collect(), null, "nothing changed, nothing to save");
+  general[0].value = "Black Coach tote";
+  assert.deepEqual(collect(), { general: { title: "Black Coach tote" } });
+}
+
 // The Depop description counter shows the cap and how far over it is.
 {
   const limits = lines.find((l) => l.startsWith("const DESCRIPTION_LIMITS"))!;

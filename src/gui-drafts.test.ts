@@ -138,6 +138,28 @@ try {
   stored = JSON.parse(readFileSync(join(dir, ids.old, "draft.json"), "utf8"));
   assert.deepEqual(stored.draft.listings[0].itemSpecifics, { Brand: ["Example"], Color: ["Blue"] }, "a refused edit changes nothing");
 
+  // 3b. The item page: fields with sources, one general listing, sold searches; an edit is stored and marked as Sam's.
+  {
+    type Item = { fields: { name: string; value: string; source: string | null }[]; general: { title: string; description: string }; soldSearches: { url: string }[]; draft: { listings: { platform: string; price: number }[] } };
+    const field = (item: Item, name: string) => item.fields.find((f) => f.name === name)!;
+    const before = (await (await api(`/api/draft/${ids.old}`)).json()) as Item;
+    assert.equal(before.general.title, "Edited title", "an old draft shows its eBay text");
+    assert.equal(field(before, "size").source, null);
+    assert.equal(before.soldSearches.length, 2);
+    res = await api(`/api/draft/${ids.old}`, { method: "PATCH", body: JSON.stringify({ item: { fields: { size: "M", condition: "fair" }, general: { title: "General title" } } }) });
+    assert.equal(res.status, 200);
+    const reopened = (await (await api(`/api/draft/${ids.old}`)).json()) as Item;
+    assert.deepEqual([field(reopened, "size").value, field(reopened, "size").source], ["M", "you"]);
+    assert.equal(reopened.general.title, "General title");
+    const onDisk = JSON.parse(readFileSync(join(dir, ids.old, "draft.json"), "utf8"));
+    assert.equal(onDisk.draft.attributes.size, "M");
+    assert.equal(onDisk.draft.general.title, "General title");
+    assert.equal(onDisk.publishResults[0].status, "published", "the live listing's record is untouched");
+    res = await api(`/api/draft/${ids.old}`, { method: "PATCH", body: JSON.stringify({ edits: [{ platform: "ebay", title: "Half" }], item: { fields: { weight: "heavy" } } }) });
+    assert.equal(res.status, 400);
+    assert.equal(JSON.parse(readFileSync(join(dir, ids.old, "draft.json"), "utf8")).draft.listings[0].title, "Edited title", "a refused edit changes nothing");
+  }
+
   // 4. Delete: removes the folder; bad ids, unknown ids, other origins and mid-publish drafts are refused.
   res = await api("/api/draft/..%2F..", { method: "DELETE" });
   assert.equal(res.status, 400, "path traversal is not a draft id");
