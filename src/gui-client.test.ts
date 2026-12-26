@@ -148,6 +148,25 @@ return descriptionCount;`)() as (p: string, t: string) => string;
   assert.equal(prepReady(prep(["failed", "original"], ["done", "leave out"])), true);
 }
 
+// Saving an item uses up only the phone photos it was made from; ticks for another item stay.
+{
+  const usePicks = new Function(`${source("function usePicks(")}\nreturn usePicks;`)() as (flow: unknown) => void;
+  const make = (used: string[]) => ({ picks: ["a", "b"], used, inbox: { photos: ["a", "b", "c"].map((id) => ({ id, earlier: false })) } });
+  const picked = make(["a", "b"]), dropped = make([]);
+  usePicks(picked);
+  assert.deepEqual([picked.picks, picked.used, picked.inbox.photos.map((p) => p.earlier)], [[], [], [true, true, false]]);
+  usePicks(dropped);
+  assert.deepEqual([dropped.picks, dropped.inbox.photos.map((p) => p.earlier)], [["a", "b"], [false, false, false]]);
+}
+
+// Two looks at the phone folder are never close together: a photo still being copied must have time to change.
+{
+  const inboxDue = new Function(`${lines.find((l) => l.startsWith("var INBOX_MS"))}\n${source("function inboxDue(")}\nreturn inboxDue;`)() as (last: number, now: number) => boolean;
+  assert.equal(inboxDue(0, 1_000_000), true);
+  assert.equal(inboxDue(1_000_000, 1_000_200), false);
+  assert.equal(inboxDue(1_000_000, 1_003_000), true);
+}
+
 // Items are built from a prep; photos go to it, never straight to a draft.
 assert.match(script, /formData\.set\('prep', /);
 assert.doesNotMatch(script, /append\('photos'[^\n]*\n[^\n]*\/api\/draft/);

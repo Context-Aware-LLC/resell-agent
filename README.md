@@ -240,9 +240,9 @@ npm run gui
 
 Starts a local review-and-publish dashboard on `http://127.0.0.1:3000` (the
 printed port follows `GUI_PORT`). The top navigation switches between **New
-listing** and **Drafts**. Upload photos, enter notes, choose the platforms to
-draft for (all are ticked by default), build a draft, edit the copy, then click
-**Publish**. Its own **Publish to** boxes start with only the markets that have an API
+listing**, **Items** and **Drafts & posting**. Pick photos, check the crops and cutouts, enter
+notes, choose the platforms to draft for (all are ticked by default), build the item,
+edit the copy, then click **Publish**. Its own **Publish to** boxes start with only the markets that have an API
 (eBay); post the others by hand from their cards.
 eBay publishes through the API; Depop would open its sell form filled in Chrome (see
 "Depop assisted fill"). Each Depop and Poshmark card counts characters against its
@@ -251,6 +251,31 @@ Publish results show under the Publish button. If eBay is unchecked, the pipelin
 active and sold comps and the review becomes copy/paste mode: set a manual price
 and use each listing's **Copy listing** button. The GUI binds to loopback by default. A
 `GUI_HOST` override is ignored unless `GUI_ALLOW_REMOTE=1` is explicitly set.
+
+#### From phone photos to an item
+
+**New listing** has two steps:
+
+1. **Pick.** New photos in the phone folder (`Downloads\Mobile Devices`, where Windows Phone Link
+   saves them) appear by themselves. Click the photos of one item; the order you click is the photo
+   order. **Hide** puts photos with the earlier ones. The folder is only ever read. Photos from
+   anywhere else can be dropped in.
+2. **Prepare.** Each photo gets a suggested crop and a cutout on white, 1280 × 1280. Drag the crop
+   box, lock it to 1:1 or 3:4, turn the photo, or choose per photo between **Cutout**, **Original**
+   and **Leave out**. The listing gets what you choose; the writer always reads the originals, so
+   a tag lost in a cutout still counts.
+
+**Add photos** on an item uses the same two steps. Photos being prepared are not kept when the app closes.
+
+Cutouts come from [Listing Prep](https://github.com/Context-Aware-LLC/listing-prep), a separate GPL-3.0
+program that this app runs in the background, with ComfyUI's Python and your GPU. Without it, photos are
+used as they are. Settings, in `.env`:
+
+| Setting | Default |
+| --- | --- |
+| `PHONE_PHOTOS_DIR` | `Downloads\Mobile Devices` in your user folder |
+| `LISTING_PREP_DIR` | `Documents\projects\listing-prep` in your user folder |
+| `COMFY_HOME` | the first `%LOCALAPPDATA%\ComfyUI\*\ComfyUI` that has a `.venv` |
 
 Double-clickable apps:
 

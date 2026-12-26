@@ -7,8 +7,8 @@ import { GUI_MAX_PHOTO_COUNT } from "./photo-store.js";
 const SCRIPT = String.raw`
 var CROP_RATIOS = { 'free': null, '1:1': [1, 1], '3:4': [3, 4] };
 var INBOX_MS = 3000;
-// picks: phone photo ids in tick order. prep: the server's view of the photos being prepared. addTo: the item they are for, or null for a new one.
-var flow = { picks: [], inbox: null, inboxKey: '', inboxBusy: false, showEarlier: false, prep: null, selected: null, addTo: null, busy: false, sent: 0, pending: 0, pollTimer: null, drag: null, nudge: null };
+// picks: phone photo ids in tick order. used: the ones this prep was made from (none for dropped files). prep: the server's view of the photos being prepared. addTo: the item they are for, or null for a new one.
+var flow = { picks: [], used: [], inbox: null, inboxAt: 0, inboxKey: '', inboxBusy: false, showEarlier: false, prep: null, selected: null, addTo: null, busy: false, sent: 0, pending: 0, pollTimer: null, drag: null, nudge: null };
 var prepEls = {};
 ['pick-step', 'pick-hero', 'pick-adding', 'pick-cancel', 'inbox-grid', 'inbox-note', 'use-photos', 'hide-photos', 'show-earlier', 'prepare-step', 'prep-title', 'prep-back', 'prep-model', 'prep-model-label', 'prep-note', 'prep-strip', 'crop-stage', 'crop-image', 'crop-hole', 'crop-box', 'cutout-image', 'cutout-text', 'photo-note', 'new-item-extras'].forEach(function (id) { prepEls[id] = document.getElementById(id); });
 
@@ -18,6 +18,16 @@ function togglePick(picks, id) {
 }
 function prepReady(prep) {
   return !!prep && prep.photos.every(function (p) { return p.state === 'done' || p.state === 'failed'; }) && prep.photos.some(function (p) { return p.use !== 'leave out'; });
+}
+function usePicks(flow) {
+  var used = function (id) { return flow.used.indexOf(id) >= 0; };
+  flow.picks = flow.picks.filter(function (id) { return !used(id); });
+  if (flow.inbox) flow.inbox.photos.forEach(function (p) { if (used(p.id)) p.earlier = true; });
+  flow.used = [];
+}
+// A photo shows once two looks agree on its size and time, so the looks are kept apart.
+function inboxDue(last, now) {
+  return now - last >= INBOX_MS - 500;
 }
 function cutsRunning(prep) { return prep.photos.some(function (p) { return p.state === 'waiting' || p.state === 'cutting'; }); }
 
@@ -69,8 +79,9 @@ function paintInbox() {
 }
 function pickShown() { return viewShown('listing') && !prepEls['pick-step'].hidden && !document.hidden; }
 async function loadInbox() {
-  if (flow.inboxBusy || !pickShown()) return;
+  if (flow.inboxBusy || !pickShown() || !inboxDue(flow.inboxAt, Date.now())) return;
   flow.inboxBusy = true;
+  flow.inboxAt = Date.now();
   try {
     var response = await apiFetch('/api/inbox');
     var payload = await responsePayload(response);
@@ -131,7 +142,7 @@ function dropPrep() {
   flow.prep = null; flow.selected = null; flow.drag = null; flow.nudge = null;
   flow.sent += 1;
 }
-async function startPrep(init) {
+async function startPrep(init, used) {
   if (flow.busy) return;
   flow.busy = true;
   paintPicks();
@@ -141,6 +152,7 @@ async function startPrep(init) {
     var payload = await responsePayload(response);
     if (!response.ok) throw new Error(payload.error || 'Could not load the photos');
     flow.prep = payload;
+    flow.used = used;
     flow.selected = payload.photos[0].id;
     flow.sent += 1;
     // Something else may have been opened meanwhile; the photos then wait under New listing.
@@ -151,7 +163,7 @@ async function startPrep(init) {
   finally { flow.busy = false; els.photoInput.value = ''; paintPicks(); if (flow.prep) { paintPrep(); pollPrep(); } }
 }
 function usePicked() {
-  if (flow.picks.length) startPrep({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inbox: flow.picks }) });
+  if (flow.picks.length) startPrep({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inbox: flow.picks }) }, flow.picks);
 }
 function useFiles() {
   var files = Array.from(els.photoInput.files || []);
@@ -159,7 +171,7 @@ function useFiles() {
   if (files.length > photoRoom()) { setStatus('An item holds at most ' + MAX_PHOTOS + ' photos.', 'error'); els.photoInput.value = ''; return; }
   var form = new FormData();
   files.forEach(function (file) { form.append('photos', file); });
-  startPrep({ method: 'POST', body: form });
+  startPrep({ method: 'POST', body: form }, []);
 }
 function backToPick() {
   if (flow.busy) return;
@@ -369,7 +381,7 @@ async function buildFromPrep(event) {
     if (!response.ok) throw new Error(payload.error || payload.message || 'The item could not be built');
     var here = viewShown('listing');
     resetFlow();
-    flow.picks = [];
+    usePicks(flow);
     els.form.reset();
     updatePlatformModeNote();
     if (token !== state.viewToken) { if (here) showStep('pick'); setStatus('The new item is ready; it is under Items.', 'info'); loadDrafts(); return; }
@@ -387,7 +399,7 @@ async function addFromPrep(formData) {
   if (!added) return;
   var here = viewShown('listing');
   resetFlow();
-  flow.picks = [];
+  usePicks(flow);
   if (here) { setView('item'); window.scrollTo(0, 0); }
 }
 

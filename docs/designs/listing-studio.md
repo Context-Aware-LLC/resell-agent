@@ -27,7 +27,7 @@ Each phase is usable on its own and gets its own task-level plan before it is bu
 
 **Done when:** an item from a few photos shows every fillable field with its source and is still there next week.
 
-**Order (Sam, 2026-12-26):** 3 and 4 are built together, next. The extension follows.
+**Order (Sam, 2026-12-26):** 3 and 4 were built together. The extension is next.
 
 ### 2. Chrome extension
 - First, read Vendoo's item form in your logged-in browser and check its terms on automation.
@@ -38,12 +38,13 @@ Each phase is usable on its own and gets its own task-level plan before it is bu
 
 **Done when:** a real item reaches a saved Vendoo listing without retyping.
 
-### 3. Phone inbox
+### 3. Phone inbox (built 2026-12-26)
+- Settings: `PHONE_PHOTOS_DIR`, `LISTING_PREP_DIR`, `COMFY_HOME` (README, "From phone photos to an item").
 - The app shows new arrivals in `Downloads\Mobile Devices`; tick the photos that make one item.
 
 **Done when:** an item starts without a file picker.
 
-### 4. Fold in Listing Prep
+### 4. Fold in Listing Prep (built 2026-12-26; the old window retires once Sam has used this)
 - Listing Prep gets a windowless mode (photos and crops in, cutouts out) that the app runs.
   It stays in its own repo: it is GPL-3.0, resell-agent is MIT.
 - Crop editor and 1:1 / 3:4 locks are rebuilt in the app. Then the old window and its folder watcher retire.
