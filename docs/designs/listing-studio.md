@@ -1,4 +1,4 @@
-# Listing studio: build plan (2026-12-25, awaiting approval)
+# Listing studio: build plan (approved 2026-12-25)
 
 **Goal:** phone photos become a finished listing (clean photos, every field filled) that lands in Vendoo's form.
 
