@@ -1,0 +1,56 @@
+# Listing studio: build plan (2026-12-25, awaiting approval)
+
+**Goal:** phone photos become a finished listing (clean photos, every field filled) that lands in Vendoo's form.
+
+**Shape:** resell-agent's local app is the engine and holds one record per item. A Chrome extension is a thin
+front end for the crosslister. Vendoo is one removable adapter, because it is on trial (and owns posting for now).
+
+## Decisions
+
+- Writing runs on our own API key, because Vendoo's AI allowance is very small.
+- Price research is optional. Without sold-match data it is poor; sold-search buttons replace it.
+- Any field inferable from input or outside sources is filled, and marked with where it came from.
+  No basis means blank. Size is never guessed without a label.
+- Drafts and posting live on their own page.
+
+## Phases
+
+Each phase is usable on its own and gets its own task-level plan before it is built.
+
+### 1. Complete, lasting items
+- Stop expiring unpublished drafts. Today the app deletes them 24 hours after the last change (`src/gui.ts`, sweep),
+  which would lose every item posted through Vendoo.
+- One general listing (title, description) for the crosslister, beside the per-market ones.
+- Full field set: category, brand, size, color, material, condition, flaws, measurements, weight, retail, price.
+  Each carries a source: you / photo / looked up / guessed.
+- eBay and Poshmark sold-search buttons (plain links).
+- Drafts and posting move to their own page.
+
+**Done when:** an item from a few photos shows every fillable field with its source and is still there next week.
+
+### 2. Chrome extension
+- First, read Vendoo's item form in your logged-in browser and check its terms on automation.
+- Pairing: the desktop app listens on a fixed port with a saved token and accepts only this extension.
+  (Today both port and token are random each launch.)
+- Side panel: pick an item, **Fill Vendoo**, including photos. Unfilled fields are listed. You press Save.
+- All Vendoo knowledge sits in one adapter file. Copy buttons remain as the fallback.
+
+**Done when:** a real item reaches a saved Vendoo listing without retyping.
+
+### 3. Phone inbox
+- The app shows new arrivals in `Downloads\Mobile Devices`; tick the photos that make one item.
+
+**Done when:** an item starts without a file picker.
+
+### 4. Fold in Listing Prep
+- Listing Prep gets a windowless mode (photos and crops in, cutouts out) that the app runs.
+  It stays in its own repo: it is GPL-3.0, resell-agent is MIT.
+- Crop editor and 1:1 / 3:4 locks are rebuilt in the app. Then the old window and its folder watcher retire.
+
+**Done when:** photo to listing happens in one window.
+
+## Not in this plan
+
+- Automated price research.
+- Replacing Vendoo (posting, delisting, sales and profit tracking).
+- Running without the desktop PC, or distributing to other people (needs a hosted backend).
