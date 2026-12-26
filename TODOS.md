@@ -16,8 +16,8 @@
 - **What:** A GUI screen that lists a batch folder's items with each market's state, and lets Sam approve held items, mark unknown rows, and start a Depop session.
 - **Why:** The first cut's batch is CLI-only. This was deferred in the CEO review (D2, 2026-11-26).
 - **Pros:** Snap-a-pile works from the desktop app without a terminal.
-- **Cons:** The GUI keeps its own draft store (with a TTL). It needs to open the CLI's `batch/<item>/draft.json` files directly, or the two stores have to be unified.
-- **Context:** The GUI store lives under its data dir with a 24-hour TTL (`src/gui.ts`, `GUI_DRAFT_TTL_MS`). CLI drafts are DraftFiles (`src/draft-file.ts`). The outside voice (O7) warned against keeping two records that disagree.
+- **Cons:** The GUI keeps its own draft store. It needs to open the CLI's `batch/<item>/draft.json` files directly, or the two stores have to be unified.
+- **Context:** The GUI store lives under its data dir (`src/gui.ts`, `GUI_DATA_DIR`). CLI drafts are DraftFiles (`src/draft-file.ts`). The outside voice (O7) warned against keeping two records that disagree.
 - **Effort:** human L / CC M
 - **Priority:** P3
 - **Depends on:** `post-batch`, `status --batch` and `mark` shipping.

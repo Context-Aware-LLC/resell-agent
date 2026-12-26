@@ -997,7 +997,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "  try {",
     "    var response = await apiFetch('/api/draft/' + encodeURIComponent(draftId));",
     "    var payload = await responsePayload(response);",
-    "    if (response.status === 404) { clearStoredDraftId(); setStatus('Saved draft expired; choose photos to begin.', 'info'); return; }",
+    "    if (response.status === 404) { clearStoredDraftId(); setStatus('The last item was deleted; choose photos to begin.', 'info'); return; }",
     "    if (!response.ok) throw new Error(payload.error || 'Could not recover draft');",
     "    renderDraft(payload);",
     "    els.publishButton.disabled = false;",

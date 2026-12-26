@@ -1,4 +1,4 @@
-// The GUI Drafts list: what a stored GUI draft looks like in the list, and which drafts the TTL sweep must keep.
+// The GUI Drafts list: what a stored GUI draft looks like in the list, and which fields Sam still has to fill.
 import { unmappedFields } from "./brain/market-fields.js";
 import { itemTypeOf, type ItemType } from "./item-type.js";
 import type { PlatformPublishResult } from "./publish.js";
@@ -9,14 +9,6 @@ const GUI_DRAFT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 
 export function isGuiDraftId(value: string): boolean {
   return GUI_DRAFT_ID_RE.test(value);
-}
-
-/**
- * The sweep never deletes a draft Sam still has to resolve (`unknown`/`filling`, O7) or one with a
- * `published` result: that draft is the record of a live listing.
- */
-export function keepFromSweep(results: unknown): boolean {
-  return Array.isArray(results) && results.some((r) => r && (r.status === "unknown" || r.status === "filling" || r.status === "published"));
 }
 
 /** The fields a draft-list row needs; DraftRecord in gui.ts satisfies it. */

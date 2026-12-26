@@ -1,4 +1,4 @@
-// GUI Drafts list: list, open, edit item specifics, delete, and the TTL that keeps live-listing records.
+// GUI Drafts list: list, open, edit item specifics, delete; and the sweep, which never deletes a saved item.
 // Temp GUI_DATA_DIR only; nothing here reaches eBay or Depop (eBay is already published, Poshmark has no fill).
 import assert from "node:assert";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -13,7 +13,7 @@ process.env.GUI_ALLOW_REMOTE = "";
 process.env.GUI_HOST = "";
 process.env.EBAY_ENV = "sandbox";
 
-const { startGui, cleanupExpiredDrafts, activePublishes, GUI_DRAFT_TTL_MS } = await import("./gui.js");
+const { startGui, cleanupAbandonedBuilds, activePublishes } = await import("./gui.js");
 
 const ids = {
   old: "c0000000-0000-4000-8000-000000000001",
@@ -186,10 +186,19 @@ try {
     assert.ok(!existsSync(join(dir, ids.busy)), "the late save did not re-create the deleted draft");
   }
 
-  // 5. TTL: a draft with a published result is the record of a live listing and is never swept.
-  await cleanupExpiredDrafts(Date.now() + GUI_DRAFT_TTL_MS * 10);
+  // 5. The sweep: saved items last whatever their state; only a build that died before saving one is removed.
+  const unreadable = "c0000000-0000-4000-8000-0000000000aa";
+  const abandoned = "c0000000-0000-4000-8000-0000000000bb";
+  for (const id of [unreadable, abandoned]) mkdirSync(join(dir, id));
+  writeFileSync(join(dir, unreadable, "draft.json"), "{ not json");
+  writeFileSync(join(dir, abandoned, "01-a.jpg"), "photo");
+  await cleanupAbandonedBuilds();
+  assert.ok(existsSync(join(dir, abandoned)), "a build that may still be running is left alone");
+  await cleanupAbandonedBuilds(Date.now() + 5 * 365 * 24 * 60 * 60 * 1000);
   assert.ok(existsSync(join(dir, ids.old)), "published draft kept");
-  assert.ok(!existsSync(join(dir, ids.fresh)), "not_posted/error draft expires");
+  assert.ok(existsSync(join(dir, ids.fresh)), "unpublished draft kept");
+  assert.ok(existsSync(join(dir, unreadable)), "a draft that cannot be read is never deleted");
+  assert.ok(!existsSync(join(dir, abandoned)), "photos of a build that never finished are removed");
   console.log("gui-drafts.test ok");
 } finally {
   await handle.close();

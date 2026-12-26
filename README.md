@@ -307,13 +307,12 @@ drafts, uncheck eBay and none of those eBay credentials are needed.
 The dashboard limits each request to 40 MiB, each upload to 10 MiB, each draft
 to 12 photos and 30 MiB total. Uploaded files are decoded and re-encoded as
 private JPEGs with `sharp`; SVG, HTML, malformed files and non-raster inputs are
-rejected. Draft metadata, edits, photos and per-platform results are kept under
-a private temporary directory (default `GUI_DATA_DIR=$TMPDIR/resell-agent-gui`)
-and expire after 24 hours (`GUI_DRAFT_TTL_MS` can override that value). The
-sweep never deletes a draft that has a `published` result (it is the record of a
-live listing) or an `unknown`/`filling` one (mark it posted or not posted first).
-A draft ID is saved in browser local storage so a refresh can recover it. Expired
-and failed-build directories are cleaned up.
+rejected. Draft metadata, edits, photos and per-platform results are kept in a
+private folder: `gui-data` under the app's own user data (`%LOCALAPPDATA%\resell-agent`
+on Windows; the desktop app uses its Electron data folder), or `GUI_DATA_DIR`.
+Saved items stay until you delete them. Only the leftovers of a build that never
+finished are cleaned up. A draft ID is saved in browser local storage so a refresh
+can recover it.
 
 The **Drafts** list shows every stored GUI draft, newest first, with its first
 photo, title, price, created time and each market's state (a published one links
@@ -567,7 +566,8 @@ src/
   depop-fill.ts     Depop sell-form script, selector map, submit detection, session
   browser-automation.ts  installed Chrome on a dedicated profile, over CDP
   gui-validation.ts  GUI boundary validation, editable-field merge, stable SKU
-  gui-drafts.ts     GUI Drafts list rows, draft-id format, which drafts the TTL sweep keeps
+  gui-drafts.ts     GUI Drafts list rows, draft-id format
+  item-fields.ts    an item's fields, where each value came from, edits, sold-search links
   env.ts            shared truthy environment-flag parser
   pipeline.ts       photos -> priced listings
   types.ts

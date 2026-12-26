@@ -3,7 +3,6 @@ import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { chmod, copyFile, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join, resolve, sep } from "node:path";
-import { tmpdir } from "node:os";
 import { buildConsentUrl, exchangeCode } from "./ebay/auth.js";
 import { isReviseField, previewRevision, REVISE_FIELDS, reviseBlocked, reviseListing } from "./ebay/revise.js";
 import { buildDraft } from "./pipeline.js";
@@ -19,12 +18,12 @@ import {
   type PlatformPublishResult,
 } from "./publish.js";
 import { applyMark, CliError, settleFill, type MarkAction } from "./draft-file.js";
-import { expectedHost, isExpectedPlatformUrl } from "./browser-automation.js";
+import { appDataRoot, expectedHost, isExpectedPlatformUrl } from "./browser-automation.js";
 import { prefillStock, RESELL_DIR, type PrefillStock } from "./batch.js";
 import { lazyDepopSession } from "./depop-fill.js";
 import { buildGuiScript, type GuiBootState } from "./gui-client.js";
 import { ACTIVITY_POLL_MS, createItemActivityReader } from "./gui-activity.js";
-import { draftListRows, isGuiDraftId, keepFromSweep, unmappedByMarket } from "./gui-drafts.js";
+import { draftListRows, isGuiDraftId, unmappedByMarket } from "./gui-drafts.js";
 import { estimatedItemDimensions, ITEM_TYPES, ITEM_TYPE_LABELS } from "./item-type.js";
 import { API_PLATFORMS, GUI_PLATFORMS, mergeEditableListingFields, validatePlatformSelection } from "./gui-validation.js";
 import { applyRuntimeSettings, resetRuntimeSettings, RUNTIME_SECRET_KEYS } from "./runtime-settings.js";
@@ -51,15 +50,12 @@ interface DraftRecord {
 }
 
 const drafts = new Map<string, DraftRecord>();
-const DATA_DIR = process.env.GUI_DATA_DIR?.trim() || join(tmpdir(), "resell-agent-gui");
+const DATA_DIR = process.env.GUI_DATA_DIR?.trim() || join(appDataRoot(), "gui-data");
 export const GUI_MAX_REQUEST_BYTES = 40 * 1024 * 1024;
 export const GUI_MAX_PHOTO_COUNT = 12;
 export const GUI_MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 export const GUI_MAX_TOTAL_PHOTO_BYTES = 30 * 1024 * 1024;
-const configuredDraftTtl = Number(process.env.GUI_DRAFT_TTL_MS ?? "");
-export const GUI_DRAFT_TTL_MS = Number.isFinite(configuredDraftTtl) && configuredDraftTtl >= 60_000
-  ? configuredDraftTtl
-  : 24 * 60 * 60 * 1000;
+const ABANDONED_BUILD_MS = 24 * 60 * 60 * 1000;
 const GUI_MAX_JSON_BYTES = 2 * 1024 * 1024;
 const GUI_MAX_IMAGE_PIXELS = 40_000_000;
 let activeGuiServer: ReturnType<typeof createServer> | null = null;
@@ -780,13 +776,16 @@ async function loadDraftRecords(): Promise<void> {
       record.photoPaths = present.map((photo) => photo.path);
       drafts.set(record.draftId, record);
     } catch {
-      // A corrupt or partially-written generated draft is ignored and will be
-      // removed by TTL cleanup; it must not prevent the GUI from starting.
+      // A draft that can't be read is left on disk and out of the list; it must not stop the GUI from starting.
     }
   }
 }
 
-export async function cleanupExpiredDrafts(now = Date.now()): Promise<void> {
+/**
+ * Saved items are never deleted here: only Sam's Delete does that. This removes what a build that died
+ * part-way left behind, which is a folder with photos and no `draft.json`, a day after it was last touched.
+ */
+export async function cleanupAbandonedBuilds(now = Date.now()): Promise<void> {
   let entries;
   try {
     entries = await readdir(DATA_DIR, { withFileTypes: true });
@@ -794,23 +793,13 @@ export async function cleanupExpiredDrafts(now = Date.now()): Promise<void> {
     return;
   }
   for (const entry of entries) {
-    if (!entry.isDirectory() || !isSafeDraftId(entry.name)) continue;
-    let timestamp = 0;
+    if (!entry.isDirectory() || !isSafeDraftId(entry.name) || drafts.has(entry.name)) continue;
+    const dir = join(DATA_DIR, entry.name);
     try {
-      const raw = await readFile(draftRecordPath(entry.name), "utf8");
-      const parsed = JSON.parse(raw) as Partial<DraftRecord>;
-      if (keepFromSweep(parsed.publishResults)) continue;
-      timestamp = Date.parse(parsed.updatedAt ?? parsed.createdAt ?? "");
+      if ((await readdir(dir)).includes("draft.json")) continue;
+      if (now - (await stat(dir)).mtimeMs > ABANDONED_BUILD_MS) await rm(dir, { recursive: true, force: true });
     } catch {
-      try {
-        timestamp = (await stat(join(DATA_DIR, entry.name))).mtimeMs;
-      } catch {
-        timestamp = now;
-      }
-    }
-    if (!Number.isFinite(timestamp) || now - timestamp > GUI_DRAFT_TTL_MS) {
-      await rm(join(DATA_DIR, entry.name), { recursive: true, force: true });
-      drafts.delete(entry.name);
+      // A folder that can't be read or removed now is left for the next sweep.
     }
   }
 }
@@ -993,18 +982,16 @@ async function handleDraft(req: IncomingMessage, res: ServerResponse): Promise<v
 async function handleGetDraft(draftId: string, res: ServerResponse): Promise<void> {
   const record = await draftIdToRecord(draftId);
   if (!record) {
-    sendJson(res, 404, { error: "Draft not found or expired." });
+    sendJson(res, 404, { error: "Draft not found." });
     return;
   }
-  record.updatedAt = new Date().toISOString();
-  await persistDraft(record);
   sendJson(res, 200, serializedRecord(record));
 }
 
 async function handleDraftEdit(req: IncomingMessage, draftId: string, res: ServerResponse): Promise<void> {
   const record = await draftIdToRecord(draftId);
   if (!record) {
-    sendJson(res, 404, { error: "Draft not found or expired." });
+    sendJson(res, 404, { error: "Draft not found." });
     return;
   }
   const body = await parseJsonBody(req);
@@ -1046,7 +1033,7 @@ async function handlePublish(req: IncomingMessage, boot: GuiBootState, res: Serv
   const draftId = body.draftId.trim();
   const record = await draftIdToRecord(draftId);
   if (!record) {
-    sendJson(res, 404, { error: "Draft not found or expired. Build a new draft." });
+    sendJson(res, 404, { error: "Draft not found. Build a new draft." });
     return;
   }
   if (activePublishes.has(draftId)) throw new HttpError(409, "This draft is already being published. Wait for the current result before retrying.");
@@ -1110,7 +1097,7 @@ async function handleEbayUpdate(req: IncomingMessage, draftId: string, res: Serv
   const body = await parseJsonBody(req);
   const record = await draftIdToRecord(draftId);
   if (!record) {
-    sendJson(res, 404, { error: "Draft not found or expired." });
+    sendJson(res, 404, { error: "Draft not found." });
     return;
   }
   const fields: unknown = body.fields;
@@ -1150,7 +1137,7 @@ async function handleEbayUpdate(req: IncomingMessage, draftId: string, res: Serv
 async function handleMark(req: IncomingMessage, draftId: string, res: ServerResponse): Promise<void> {
   const record = await draftIdToRecord(draftId);
   if (!record) {
-    sendJson(res, 404, { error: "Draft not found or expired." });
+    sendJson(res, 404, { error: "Draft not found." });
     return;
   }
   const body = await parseJsonBody(req);
@@ -1194,7 +1181,7 @@ async function handleDeleteDraft(draftId: string, res: ServerResponse): Promise<
   if (!isSafeDraftId(draftId)) throw new HttpError(400, "Invalid draft id.");
   const record = drafts.get(draftId);
   if (!record) {
-    sendJson(res, 404, { error: "Draft not found or expired." });
+    sendJson(res, 404, { error: "Draft not found." });
     return;
   }
   if (activePublishes.has(draftId)) throw new HttpError(409, "This draft is being published. Wait for the result before deleting it.");
@@ -1231,7 +1218,7 @@ function assertPhotosEditable(draftId: string): void {
 async function handleAddPhotos(req: IncomingMessage, draftId: string, res: ServerResponse): Promise<void> {
   const record = await draftIdToRecord(draftId);
   if (!record) {
-    sendJson(res, 404, { error: "Draft not found or expired." });
+    sendJson(res, 404, { error: "Draft not found." });
     return;
   }
   const form = await parseFormData(req);
@@ -1267,7 +1254,7 @@ async function handlePhotoOrder(req: IncomingMessage, draftId: string, res: Serv
   const body = await parseJsonBody(req);
   const record = await draftIdToRecord(draftId);
   if (!record) {
-    sendJson(res, 404, { error: "Draft not found or expired." });
+    sendJson(res, 404, { error: "Draft not found." });
     return;
   }
   const order: unknown = body.order;
@@ -1306,7 +1293,7 @@ async function handleOpenPhotos(req: IncomingMessage, draftId: string, res: Serv
   if (process.env.GUI_ALLOW_REMOTE?.trim() === "1") throw new HttpError(409, "The folder would open on the computer running the app, so this is off when remote access is on.");
   const record = await draftIdToRecord(draftId);
   if (!record) {
-    sendJson(res, 404, { error: "Draft not found or expired." });
+    sendJson(res, 404, { error: "Draft not found." });
     return;
   }
   if (!record.photoPaths.length) throw new HttpError(409, "This draft has no photos.");
@@ -1417,7 +1404,7 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
 
   await mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
   await chmod(DATA_DIR, 0o700);
-  await cleanupExpiredDrafts();
+  await cleanupAbandonedBuilds();
   await loadDraftRecords();
   const boot = bootState();
   const readItemActivity = createItemActivityReader();
@@ -1556,7 +1543,7 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
   if (address && typeof address === "object") actualPort = address.port;
 
   cleanupTimer = setInterval(() => {
-    void cleanupExpiredDrafts().catch(() => undefined);
+    void cleanupAbandonedBuilds().catch(() => undefined);
   }, 60 * 60 * 1000);
   cleanupTimer.unref();
   let closed = false;
@@ -1587,7 +1574,6 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
     process.off("SIGINT", shutdown);
     process.off("SIGTERM", shutdown);
     if (activeGuiServer === server) activeGuiServer = null;
-    void cleanupExpiredDrafts().catch(() => undefined);
   });
 
   const accessUrl = allowRemote

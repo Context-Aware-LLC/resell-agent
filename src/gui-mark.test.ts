@@ -1,6 +1,6 @@
-// GUI mark endpoint and the TTL sweep that never deletes a draft Sam still has to resolve (O7).
+// GUI mark endpoint: Sam records by hand what happened on a browser market (O7).
 import assert from "node:assert";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +10,7 @@ process.env.GUI_DATA_DIR = dir;
 process.env.GUI_ALLOW_REMOTE = "";
 process.env.GUI_HOST = "";
 
-const { startGui, cleanupExpiredDrafts, guiFillRecorder, GUI_DRAFT_TTL_MS } = await import("./gui.js");
+const { startGui, guiFillRecorder } = await import("./gui.js");
 
 const ids = {
   unknown: "a0000000-0000-4000-8000-000000000001",
@@ -20,13 +20,6 @@ const ids = {
   settleB: "a0000000-0000-4000-8000-000000000009",
   heldMark: "a0000000-0000-4000-8000-000000000007",
   notPosted: "a0000000-0000-4000-8000-000000000006",
-};
-
-const sweep = {
-  unknown: "b0000000-0000-4000-8000-000000000001",
-  filling: "b0000000-0000-4000-8000-000000000002",
-  published: "b0000000-0000-4000-8000-000000000003",
-  plain: "b0000000-0000-4000-8000-000000000004",
 };
 
 function fixture(id: string, publishResults: unknown[]): void {
@@ -40,10 +33,6 @@ function fixture(id: string, publishResults: unknown[]): void {
 const depop = (status: string, extra: object = {}) => ({ platform: "depop", status, message: status, ...extra });
 fixture(ids.unknown, [depop("unknown", { url: "https://www.depop.com/products/x/" })]);
 fixture(ids.filling, [depop("filling", { attemptId: "att-1" })]);
-fixture(sweep.unknown, [depop("unknown")]);
-fixture(sweep.filling, [depop("filling", { attemptId: "att-2" })]);
-fixture(sweep.published, [depop("published", { url: "https://www.depop.com/products/z/" })]);
-fixture(sweep.plain, []);
 fixture(ids.pubMark, [depop("published", { url: "https://www.depop.com/products/y/" })]);
 fixture(ids.settleA, [depop("unknown")]);
 fixture(ids.settleB, [depop("unknown")]);
@@ -135,13 +124,6 @@ try {
     assert.match(out.message, /different fill attempt/);
     assert.equal(out.attemptId, "mine");
   }
-
-  // TTL: with every draft long expired, only the unresolved ones survive (run last: it also sweeps the mark fixtures).
-  await cleanupExpiredDrafts(Date.now() + GUI_DRAFT_TTL_MS * 10);
-  assert.ok(existsSync(join(dir, sweep.unknown)), "unknown draft kept");
-  assert.ok(existsSync(join(dir, sweep.filling)), "filling draft kept");
-  assert.ok(existsSync(join(dir, sweep.published)), "published draft kept (record of a live listing)");
-  assert.ok(!existsSync(join(dir, sweep.plain)), "draft with no results expires");
   console.log("gui-mark.test ok");
 } finally {
   await handle.close();

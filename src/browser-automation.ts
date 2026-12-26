@@ -84,13 +84,18 @@ export function findChrome(
 
 // ---------- the dedicated profile (D5) ----------
 
+/** Where the app keeps its own files for this user: `%LOCALAPPDATA%\resell-agent` on Windows. */
+export function appDataRoot(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
+  if (platform === "win32") return join(env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "resell-agent");
+  if (platform === "darwin") return join(homedir(), "Library", "Application Support", "resell-agent");
+  return join(env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"), "resell-agent");
+}
+
 /** `%LOCALAPPDATA%\resell-agent\profiles` (D5); BROWSER_AUTOMATION_PROFILE_DIR overrides the root. */
 export function profileRoot(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
   const override = env.BROWSER_AUTOMATION_PROFILE_DIR?.trim();
   if (override) return resolve(override);
-  if (platform === "win32") return join(env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "resell-agent", "profiles");
-  if (platform === "darwin") return join(homedir(), "Library", "Application Support", "resell-agent", "profiles");
-  return join(env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"), "resell-agent", "profiles");
+  return join(appDataRoot(env, platform), "profiles");
 }
 
 export function marketProfileDir(market: BrowserMarket, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
