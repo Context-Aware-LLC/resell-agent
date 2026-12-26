@@ -8,8 +8,8 @@
 
 A resale agent for the pieces worth selling well. Point it at photographs of a
 garment or accessory, it identifies the piece, prices it against the market,
-writes considered listings for eBay, Poshmark, and Depop, and can place the eBay
-listing for you.
+writes considered listings for eBay, Poshmark, Depop, OfferUp, and Nextdoor, and can
+place the eBay listing for you.
 
 Two halves:
 
@@ -26,7 +26,8 @@ Poshmark and Depop have no public API. The tool writes you ready-to-paste listin
 blocks for both, sized to each site's description limit. A Depop assisted fill
 (filled sell form, you click Post) is built, but since 2026-11-27 Depop's bot check
 refuses the browser it drives, so Depop is copy and paste for now (see "Depop
-assisted fill" below). Poshmark assisted fill isn't built. The optional Poshmark
+assisted fill" below). Poshmark assisted fill isn't built. OfferUp and Nextdoor are
+copy and paste too. The optional Poshmark
 *price* source above only reads asking prices for comparison, and carries the same
 risk, hence off by default.
 
@@ -121,7 +122,7 @@ screenshots into.
    - `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET` from developer.ebay.com when using eBay
    - keep `EBAY_ENV=sandbox` until you are ready to list for real
 
-For GUI drafts that select only Poshmark and/or Depop, eBay client credentials
+For GUI drafts that leave out eBay, eBay client credentials
 are not needed: uncheck eBay and use copy/paste mode. The GUI Settings panel can
 provide runtime credentials for a local process instead of putting them in `.env`.
 
@@ -188,7 +189,7 @@ Draft (no posting):
 npm run draft -- --photos front.jpg,back.jpg,tag.jpg --notes "small stain on left cuff"
 ```
 
-Writes `draft.json` (data) and `draft.md`, a paste sheet with eBay, Poshmark, and
+Writes `draft.json` (data) and `draft.md`, a paste sheet with eBay, Poshmark, OfferUp, Nextdoor, and
 Depop blocks (title, price range, description, item specifics) plus the photo
 references. The price is shown as a **range with a suggested starting point**, not a
 single number, since it's comp-derived. Send the `.md` to whoever's listing the item;
@@ -354,7 +355,7 @@ difference, and sends only the ones you leave ticked (photos, title, description
 price, category, weight, item specifics). Policies and the listing URL stay the same.
 Add, remove and reorder a draft's photos in its **Photos** section; the first is the cover.
 eBay allows this only through the API; its own site refuses to edit these listings.
-Poshmark and Depop cards have **Post it yourself** buttons: open the sell page, open a
+Every card but eBay has **Post it yourself** buttons: open the marketplace, open a
 folder of the draft's photos numbered in order, and copy each form field (Poshmark prices
 are rounded to whole dollars). Poshmark's rules bar automation, so nothing there is automatic.
 eBay item specifics are editable there (add, change
@@ -370,7 +371,7 @@ The publish endpoint accepts only a stored `draftId`. It merges the reviewable
 title, description, finite price (a positive price is required for external
 publishing), eBay category and eBay item specifics into the server's
 stored draft; it does not trust a client-supplied full `DraftBundle`. Select at
-least one of `ebay`, `poshmark`, or `depop`. eBay uploads the draft's photos through
+least one of `ebay`, `poshmark`, `depop`, `offerup`, or `nextdoor`. eBay uploads the draft's photos through
 eBay's Media API; pasted image URLs are optional and must be public HTTPS URLs. GUI eBay SKUs are stable for a draft
 (derived from its draft ID), successful platform results are persisted, and a
 retry skips those successful targets. The UI reports all/some/none explicitly;

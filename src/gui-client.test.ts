@@ -3,6 +3,7 @@
 import assert from "node:assert";
 import { dragBox, fitRatio, type DragMode } from "./crop-box.js";
 import { buildGuiScript } from "./gui-client.js";
+import { GUI_PLATFORMS } from "./gui-validation.js";
 
 const script = buildGuiScript({
   platforms: ["ebay", "depop"],
@@ -112,6 +113,9 @@ return descriptionCount;`)() as (p: string, t: string) => string;
   assert.equal(helpers.handPrice("poshmark", 0), "");
   const attributes = { brand: "Michael Kors", size: "6.5 M", color: null, category: "Heels", condition: "fair", originalRetail: 130 };
   assert.deepEqual(helpers.handDetails({ platform: "poshmark" }, attributes), [["Category", "Heels"], ["Brand", "Michael Kors"], ["Size", "6.5 M"], ["Condition", "fair"], ["Original price", "130"]]);
+  assert.deepEqual(helpers.handDetails({ platform: "offerup" }, attributes), [["Category", "Heels"], ["Brand", "Michael Kors"], ["Size", "6.5 M"], ["Condition", "fair"]]);
+  const sellPages = new Function(`${source("var SELL_PAGES")}\nreturn SELL_PAGES;`)() as Record<string, string>;
+  for (const platform of GUI_PLATFORMS) if (platform !== "ebay") assert.match(sellPages[platform] ?? "", /^https:/, `${platform} has a page to open`);
   const depop = { size: { value: "US 6.5", mapped: true }, brand: { value: null, mapped: false } };
   assert.deepEqual(helpers.handDetails({ platform: "depop", marketFields: { depop } }, attributes), [["Category", "Heels"], ["Brand", "Michael Kors"], ["Size", "US 6.5"], ["Condition", "fair"]]);
 }

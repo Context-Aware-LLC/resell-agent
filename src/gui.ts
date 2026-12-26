@@ -36,7 +36,7 @@ import { renderPanel } from "./panel.js";
 import { createPrepStore, type PrepStore } from "./prep.js";
 import { INBOX_HTML, PREP_CSS, PREPARE_HTML } from "./prep-client.js";
 import { createPrepWorker, findPrepCommand, type PrepWorker } from "./prep-worker.js";
-import type { DraftBundle, Platform } from "./types.js";
+import { PLATFORM_NAMES, type DraftBundle, type Platform } from "./types.js";
 
 interface DraftRecord {
   draftId: string;
@@ -156,12 +156,7 @@ async function ensureDraftDir(draftId: string): Promise<string> {
 }
 
 function platformLabels(platforms: Platform[]): Record<Platform, string> {
-  const labels: Record<Platform, string> = {
-    ebay: "eBay",
-    poshmark: "Poshmark",
-    depop: "Depop",
-  };
-  return Object.fromEntries(platforms.map((platform) => [platform, labels[platform]])) as Record<Platform, string>;
+  return Object.fromEntries(platforms.map((platform) => [platform, PLATFORM_NAMES[platform]])) as Record<Platform, string>;
 }
 
 /** A Drafts filter group: one checkbox per value, with a count the client fills in. */
@@ -1204,7 +1199,7 @@ async function handleMark(req: IncomingMessage, draftId: string, res: ServerResp
   const body = await parseJsonBody(req);
   const market = body.market;
   if (typeof market !== "string" || !isBrowserMarket(market as Platform)) {
-    throw new HttpError(400, "market must be a browser market (depop or poshmark).");
+    throw new HttpError(400, "market must be a marketplace you post to by hand (not eBay).");
   }
   let action: MarkAction;
   if (body.action === "posted") {

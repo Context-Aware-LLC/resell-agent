@@ -2,7 +2,7 @@
   "name": "resell-agent",
   "version": "0.1.0",
   "private": true,
-  "description": "Local resale listing studio for eBay, Poshmark, and Depop",
+  "description": "Local resale listing studio for eBay, Poshmark, Depop, OfferUp, and Nextdoor",
   "author": "resell-agent",
   "type": "module",
   "main": "desktop/main.mjs",

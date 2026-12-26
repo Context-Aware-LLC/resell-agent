@@ -33,8 +33,15 @@ export async function loadPlaywright(): Promise<any> {
   }
 }
 
+const HOSTS: Record<BrowserMarket, string> = {
+  poshmark: "poshmark.com",
+  depop: "depop.com",
+  offerup: "offerup.com",
+  nextdoor: "nextdoor.com",
+};
+
 export function expectedHost(platform: BrowserMarket): string {
-  return platform === "poshmark" ? "poshmark.com" : "depop.com";
+  return HOSTS[platform];
 }
 
 /** An https URL on the market's own domain (or a subdomain), with no credentials. */

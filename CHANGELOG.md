@@ -14,7 +14,7 @@ What changed for people using the app. Format based on [Keep a Changelog](https:
 - eBay and Poshmark sold-search buttons for each item.
 - Update a live eBay listing from its item, including its photos, and pick which changes to send.
 - Add, remove and reorder an item's photos.
-- Copy buttons and a photo folder for posting to Poshmark and Depop by hand.
+- Copy buttons and a photo folder for posting to Poshmark, Depop, OfferUp and Nextdoor by hand.
 
 ### Changed
 - Saved items stay until you delete them. Unpublished ones used to disappear after a day.

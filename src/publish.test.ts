@@ -75,6 +75,15 @@ process.env.DEPOP_BROWSER_FLOW = '{"url":"https://www.depop.com/products/create/
 const noSession = await publishDraftBundle({ draft, photoPaths: ["/tmp/photo1.jpg"], platforms: ["depop", "poshmark"] });
 assert.deepEqual(noSession.results.map((r) => r.status), ["not_posted", "not_posted"]);
 assert.match(noSession.results[0].message, /posting session/);
+// OfferUp and Nextdoor are posted by hand: a session is never asked to fill them.
+for (const platform of ["offerup", "nextdoor"] as const) {
+  const byHand = await publishDraftBundle(
+    { draft: { ...draft, listings: [{ platform, title: "Fleece", description: "Warm.", price: 68, condition: "good" }] }, photoPaths: ["/tmp/photo1.jpg"], platforms: [platform] },
+    { browserSession: { fill: async () => assert.fail("must not fill") } }
+  );
+  assert.equal(byHand.results[0].status, "not_posted");
+  assert.match(byHand.results[0].message, /posted by hand/);
+}
 delete process.env.ENABLE_BROWSER_AUTOMATION;
 delete process.env.DEPOP_BROWSER_FLOW;
 

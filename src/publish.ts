@@ -3,7 +3,7 @@ import { publishListing, type PostOptions } from "./ebay/sell.js";
 import { descriptionOverLimit, GUI_PLATFORMS, stableGuiSku, validPackageWeightLb } from "./gui-validation.js";
 
 export { validPackageWeightLb };
-import type { DraftBundle, ListingDraft, Platform } from "./types.js";
+import { PLATFORM_NAMES, type DraftBundle, type ListingDraft, type Platform } from "./types.js";
 
 export interface EbayPublishSettings {
   sku?: string;
@@ -290,10 +290,13 @@ function notSent(platform: Platform, message: string): PlatformPublishResult {
   return { platform, status: "not_posted", message };
 }
 
-/** Depop through the runner's session; Poshmark has no fill script in this cut (D1). */
+/** Depop through the runner's session; the other markets are posted by hand. */
 async function browserResult(platform: BrowserMarket, listing: ListingDraft, photoPaths: string[], deps: PublishDeps): Promise<PlatformPublishResult> {
   if (platform === "poshmark") {
     return notSent(platform, "Poshmark doesn't allow automated posting; post it by hand with the copy buttons on its card.");
+  }
+  if (platform !== "depop") {
+    return notSent(platform, `${PLATFORM_NAMES[platform]} is posted by hand; use the copy buttons on its card.`);
   }
   if (!deps.browserSession) {
     return notSent(platform, `${platform} fills run in a posting session: \`resell post-batch <dir> --markets depop\`, \`resell post\`, or the GUI.`);

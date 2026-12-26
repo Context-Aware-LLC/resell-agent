@@ -54,6 +54,9 @@ assert.ok(!args.some((a) => a.startsWith("--headless")), "assisted fill always r
 assert.ok(isExpectedPlatformUrl("depop", "https://www.depop.com/products/x/"));
 assert.ok(!isExpectedPlatformUrl("depop", "http://www.depop.com/products/x/"));
 assert.ok(!isExpectedPlatformUrl("depop", "https://depop.com.evil.example/x"));
+assert.ok(isExpectedPlatformUrl("offerup", "https://offerup.com/item/detail/1"));
+assert.ok(isExpectedPlatformUrl("nextdoor", "https://nextdoor.com/for_sale_and_free/1/"));
+assert.ok(!isExpectedPlatformUrl("nextdoor", "https://www.depop.com/products/x/"));
 
 // One runner per profile: a live holder refuses a second session before Chrome is looked at or started.
 {

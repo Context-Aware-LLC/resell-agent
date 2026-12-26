@@ -1,6 +1,6 @@
 import { API_PLATFORMS } from "./gui-validation.js";
 import { prepClientScript } from "./prep-client.js";
-import { DESCRIPTION_LIMITS, type Platform } from "./types.js";
+import { DESCRIPTION_LIMITS, PLATFORM_NAMES, type Platform } from "./types.js";
 
 export interface GuiBootState {
   platforms: Platform[];
@@ -273,7 +273,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "  var n = String(text || '').length;",
     "  return n.toLocaleString('en-US') + ' / ' + limit.toLocaleString('en-US') + ' characters' + (n > limit ? ' (over by ' + (n - limit).toLocaleString('en-US') + '; shorten before publishing)' : '');",
     "}",
-    "// Depop and Poshmark: Sam can record a listing he posted himself, whatever state the market is in (hidden once published).",
+    "// Every market but eBay: Sam can record a listing he posted himself, whatever state the market is in (hidden once published).",
     "function cardMarkRow(platform) {",
     "  return '<div class=\"mark-row card-mark\" data-card-mark data-mark-platform=\"' + escapeHtml(platform) + '\"><span class=\"field-help\" style=\"flex-basis:100%\">Posted it yourself? Record it here.</span><input type=\"url\" data-mark-url placeholder=\"Listing URL (https)\" />' +",
     "    '<button type=\"button\" class=\"secondary small\" data-mark-action=\"posted\">Mark posted</button></div>';",
@@ -337,7 +337,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "}",
     "els.listingCards.addEventListener('click', onUpdateClick);",
     "// Posting by hand: one copy button per form field, in the marketplace's own terms. Nothing here touches the site.",
-    "var SELL_PAGES = { poshmark: 'https://poshmark.com/create-listing', depop: 'https://www.depop.com/products/create/' };",
+    "var SELL_PAGES = { poshmark: 'https://poshmark.com/create-listing', depop: 'https://www.depop.com/products/create/', offerup: 'https://offerup.com/', nextdoor: 'https://nextdoor.com/for_sale_and_free/your_items' };",
     "function handPrice(platform, price) {",
     "  var n = Number(price);",
     "  if (!(n > 0)) return '';",
@@ -350,7 +350,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "  var depop = function (name, fallback) { return f[name] && f[name].value ? f[name].value : fallback; };",
     "  var rows = listing.platform === 'depop'",
     "    ? [['Category', depop('category', a.category)], ['Brand', depop('brand', a.brand)], ['Size', depop('size', a.size)], ['Condition', depop('condition', a.condition)], ['Color', depop('color', a.color)], ['Parcel size', depop('shipping', '')]]",
-    "    : [['Category', a.category], ['Brand', a.brand], ['Size', a.size], ['Condition', a.condition], ['Color', a.color], ['Original price', handPrice('poshmark', a.originalRetail)]];",
+    "    : [['Category', a.category], ['Brand', a.brand], ['Size', a.size], ['Condition', a.condition], ['Color', a.color], ['Original price', listing.platform === 'poshmark' ? handPrice('poshmark', a.originalRetail) : '']];",
     "  return rows.filter(function (row) { return row[1]; });",
     "}",
     "function handPostRow(listing) {",
@@ -402,7 +402,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "function renderListingCard(listing) {",
     "  var categoryField = listing.platform === 'ebay' ? '<label>Category ID<input data-field=\"categoryId\" value=\"' + escapeHtml(listing.categoryId || '') + '\"></label>' +",
     "    '<label>Package weight (lb)<input data-field=\"packageWeightLb\" type=\"number\" step=\"0.1\" min=\"0.1\" max=\"150\" value=\"' + escapeHtml(listing.packageWeightLb == null ? '' : listing.packageWeightLb) + '\"><span class=\"field-help\">Item plus box; estimated, check it on a scale.</span></label>' : '';",
-    "  var extraNote = listing.platform === 'ebay' ? '<p class=\"muted\">eBay publish uploads your photos and needs the one-time account IDs.</p>' : (listing.platform === 'depop' ? '<p class=\"muted\">Publish opens this form filled in Chrome (its own Depop profile) and waits for you to click Post. Depop has been blocking that, so the buttons above are the reliable way.</p>' : '<p class=\"muted\">Poshmark does not allow automated posting, so post this one yourself with the buttons above.</p>');",
+    "  var extraNote = listing.platform === 'ebay' ? '<p class=\"muted\">eBay publish uploads your photos and needs the one-time account IDs.</p>' : (listing.platform === 'depop' ? '<p class=\"muted\">Publish opens this form filled in Chrome (its own Depop profile) and waits for you to click Post. Depop has been blocking that, so the buttons above are the reliable way.</p>' : '<p class=\"muted\">' + (listing.platform === 'poshmark' ? 'Poshmark does not allow automated posting, so post' : 'Post') + ' this one yourself with the buttons above.</p>');",
     "  return '<article class=\"listing-card\" data-platform=\"' + listing.platform + '\">' +",
     "    '<header><div><h3>' + listing.platform.toUpperCase() + '</h3><p class=\"muted\">Condition: ' + escapeHtml(listing.condition || '') + '</p></div><div class=\"publish-status\" data-status data-kind=\"idle\">Ready</div></header>' +",
     "    (listing.platform === 'depop' ? '' : '<label>Title<input data-field=\"title\" value=\"' + escapeHtml(listing.title) + '\"></label>') +",
@@ -721,7 +721,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "  finally { if (els.ebayExchangeButton) els.ebayExchangeButton.disabled = false; }",
     "}",
     "var MARKET_LABELS = { published: 'Published', unknown: 'Unknown', error: 'Error', not_posted: 'Not posted', held: 'Held', none: 'None' };",
-    "var PLATFORM_LABELS = { ebay: 'eBay', depop: 'Depop', poshmark: 'Poshmark' };",
+    `var PLATFORM_LABELS = ${escapeJsonForScript(PLATFORM_NAMES)};`,
     "function marketChip(market) {",
     "  var kind = MARKET_LABELS[market.state] ? market.state : 'error';",
     "  var text = (PLATFORM_LABELS[market.platform] || market.platform) + ': ' + MARKET_LABELS[kind];",

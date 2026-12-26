@@ -13,6 +13,12 @@ const VOICE: Record<Platform, string> = {
     "Depop: casual and style-forward, but still honest. Depop has no title field: the description's " +
     "opening words are what search sees, so lead with brand, item, color and size. " +
     "Mention fit, vibe, measurements, condition, and flaws plainly. Avoid hype or invented details.",
+  offerup:
+    "OfferUp: local buyers on their phones. Short, plain title with brand, item and size. Description is brief: " +
+    "what it is, size, condition and every flaw. No emojis, hashtags, contact details, or pickup and shipping terms.",
+  nextdoor:
+    "Nextdoor: a neighbor selling to neighbors. Short, plain title. Description is friendly and brief: what it is, size, " +
+    "condition and every flaw. No emojis, hashtags, contact details, or pickup and shipping terms.",
 };
 
 const SYSTEM = `You write second-hand resale listings. Given item attributes and a target price,

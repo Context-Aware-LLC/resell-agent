@@ -1,6 +1,6 @@
 import type { ItemType } from "./item-type.js";
 
-export type Platform = "ebay" | "poshmark" | "depop";
+export type Platform = "ebay" | "poshmark" | "depop" | "offerup" | "nextdoor";
 
 /** The fields an item has, whichever marketplace it goes to. */
 export type FieldName =
@@ -75,11 +75,11 @@ export interface MarketField {
   mapped: boolean;
 }
 
-// Marketplace description caps (characters). eBay has none worth enforcing.
+// Marketplace description caps (characters). eBay has none worth enforcing; OfferUp and Nextdoor publish none.
 export const DESCRIPTION_LIMITS: Partial<Record<Platform, number>> = { depop: 1000, poshmark: 1500 };
-export const PLATFORM_NAMES: Record<Platform, string> = { ebay: "eBay", poshmark: "Poshmark", depop: "Depop" };
+export const PLATFORM_NAMES: Record<Platform, string> = { ebay: "eBay", poshmark: "Poshmark", depop: "Depop", offerup: "OfferUp", nextdoor: "Nextdoor" };
 /** Depop's sell form has no title: it builds one from the description (Sam, 2026-12-04). */
-export const HAS_TITLE: Record<Platform, boolean> = { ebay: true, poshmark: true, depop: false };
+export const HAS_TITLE: Record<Platform, boolean> = { ebay: true, poshmark: true, depop: false, offerup: true, nextdoor: true };
 
 export const DEPOP_FIELD_NAMES = ["category", "size", "brand", "condition", "color", "shipping"] as const;
 export type DepopFieldName = (typeof DEPOP_FIELD_NAMES)[number];

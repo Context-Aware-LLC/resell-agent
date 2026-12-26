@@ -24,7 +24,7 @@ const parts = (p: Partial<DescriptionParts>) =>
 }
 
 // All platform prompts exclude legacy shoe estimates but retain the tagged size.
-for (const platform of ["ebay", "poshmark", "depop"] as const) {
+for (const platform of ["ebay", "poshmark", "depop", "offerup", "nextdoor"] as const) {
   const dimensions = "11 x 4 x 5 in (estimate)";
   const draft = await generateListing({ ...attrs, dimensions }, price, platform, async (system, messages) => {
     assert.match(system, /omit estimated overall dimensions/);

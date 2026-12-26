@@ -20,6 +20,7 @@ import {
   type DraftFile,
   type MarkAction,
 } from "./draft-file.js";
+import { GUI_PLATFORMS } from "./gui-validation.js";
 import { isBrowserMarket, isPublishComplete, skipReason, type PlatformPublishResult } from "./publish.js";
 
 // Every command works two ways. Plain: prose for a person. With --json: stdout
@@ -55,12 +56,12 @@ interface CommandSpec {
   run: () => Promise<unknown>;
 }
 
-const PLATFORMS_FLAG = "comma list of ebay, poshmark, depop";
+const PLATFORMS_FLAG = `comma list of ${GUI_PLATFORMS.join(", ")}`;
 
 const COMMANDS: Record<string, CommandSpec> = {
   draft: {
     summary: "Photos -> attributes, comps, price and per-platform listing copy. Read-only.",
-    usage: "draft --photos a.jpg,b.jpg [--notes '...'] [--platforms ebay,poshmark,depop] [--clean] [--image-url https://...] [--out draft.json]",
+    usage: "draft --photos a.jpg,b.jpg [--notes '...'] [--platforms ebay,poshmark,depop,offerup,nextdoor] [--clean] [--image-url https://...] [--out draft.json]",
     flags: {
       "--photos": "comma list of photo paths (required)",
       "--notes": "seller notes: flaws, measurements, provenance",
@@ -110,7 +111,7 @@ const COMMANDS: Record<string, CommandSpec> = {
     usage: "mark --draft <draft.json> (--market depop --posted <url> | --market depop --not-posted | --approve)",
     flags: {
       "--draft": "draft file (required)",
-      "--market": "depop or poshmark (eBay retries itself under its SKU)",
+      "--market": "depop, poshmark, offerup or nextdoor (eBay retries itself under its SKU)",
       "--posted": "the live listing URL; the market becomes published",
       "--not-posted": "the market becomes not_posted; the next session fills it again",
       "--approve": "release a held draft: every held market becomes eligible to publish",
@@ -119,7 +120,7 @@ const COMMANDS: Record<string, CommandSpec> = {
   },
   post: {
     summary: "Publish a draft to one or more platforms. Retries skip platforms already published.",
-    usage: "post [--draft draft.json] [--platforms ebay,poshmark,depop] [eBay flags]",
+    usage: "post [--draft draft.json] [--platforms ebay,poshmark,depop,offerup,nextdoor] [eBay flags]",
     flags: {
       "--draft": "draft file (default draft.json); publish results are saved back into it",
       "--platforms": `${PLATFORMS_FLAG} (default every platform in the draft)`,
@@ -182,7 +183,7 @@ async function cmdDraft() {
   const photos = list(arg("--photos"));
   if (!photos.length) usage("--photos is required");
   const notes = arg("--notes") ?? "";
-  const platforms = parsePlatforms(arg("--platforms")) ?? ["ebay", "poshmark", "depop"];
+  const platforms = parsePlatforms(arg("--platforms")) ?? [...GUI_PLATFORMS];
   const out = arg("--out") ?? "draft.json";
 
   // --clean: remove backgrounds first. Cleaner input -> better attribute extraction,
@@ -229,7 +230,7 @@ async function cmdOutfit() {
   const photo = list(arg("--photos") ?? arg("--photo"))[0];
   if (!photo) usage("--photos is required");
   const outBase = arg("--out") ?? "outfit";
-  const platforms = parsePlatforms(arg("--platforms")) ?? ["ebay", "poshmark", "depop"];
+  const platforms = parsePlatforms(arg("--platforms")) ?? [...GUI_PLATFORMS];
   const { buildOutfit, renderDetectionSvg } = await import("./outfit.js");
   console.error(`Detecting pieces in ${photo} ...`);
   const items = await buildOutfit(photo, arg("--notes") ?? "", platforms);
@@ -414,7 +415,7 @@ function markAction(): MarkAction {
     return { kind: "approve" };
   }
   const market = parsePlatforms(arg("--market"));
-  if (!market || market.length !== 1) usage("--market is required: depop or poshmark");
+  if (!market || market.length !== 1) usage("--market is required: depop, poshmark, offerup or nextdoor");
   const m = market[0];
   if (!isBrowserMarket(m)) usage("eBay is not marked by hand: a re-run retries it under the same SKU and finds an existing listing");
   if (has("--not-posted")) return { kind: "not_posted", market: m };

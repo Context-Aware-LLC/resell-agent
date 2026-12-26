@@ -1,6 +1,6 @@
 import { DESCRIPTION_LIMITS, HAS_TITLE, PLATFORM_NAMES, type DraftBundle, type ListingDraft, type Platform } from "./types.js";
 
-export const GUI_PLATFORMS: readonly Platform[] = ["ebay", "poshmark", "depop"];
+export const GUI_PLATFORMS: readonly Platform[] = ["ebay", "poshmark", "depop", "offerup", "nextdoor"];
 /** Markets with an API to publish through. Only these start ticked for publishing; the rest are posted by hand. */
 export const API_PLATFORMS: readonly Platform[] = ["ebay"];
 

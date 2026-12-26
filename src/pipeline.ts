@@ -1,6 +1,7 @@
 import { extractAttributes } from "./brain/extract.js";
 import { resolvePrice, compareByPlatform } from "./brain/price.js";
 import { generateGeneral, generateListing } from "./brain/listing.js";
+import { GUI_PLATFORMS } from "./gui-validation.js";
 import { mapDepopFields } from "./brain/market-fields.js";
 import { fillAspects } from "./brain/aspects.js";
 import { getActiveComps, getSoldComps } from "./ebay/browse.js";
@@ -69,7 +70,7 @@ export async function gatherComps(
 export async function buildDraft(
   photoPaths: string[],
   notes: string,
-  platforms: Platform[] = ["ebay", "poshmark", "depop"],
+  platforms: Platform[] = [...GUI_PLATFORMS],
   imageUrl?: string,
   /** `general`: also write the marketplace-neutral text (the GUI's item page). One more model call. */
   options: { general?: boolean } = {}

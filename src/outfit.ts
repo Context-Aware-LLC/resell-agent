@@ -1,6 +1,7 @@
 import { extname } from "node:path";
 import { detectItems, cropRegion, boxToRect, type Detection } from "./detect.js";
 import { buildDraft } from "./pipeline.js";
+import { GUI_PLATFORMS } from "./gui-validation.js";
 import type { DraftBundle, Platform } from "./types.js";
 
 export interface OutfitItem {
@@ -14,7 +15,7 @@ export interface OutfitItem {
 export async function buildOutfit(
   photoPath: string,
   notes = "",
-  platforms: Platform[] = ["ebay", "poshmark", "depop"]
+  platforms: Platform[] = [...GUI_PLATFORMS]
 ): Promise<OutfitItem[]> {
   const dets = await detectItems(photoPath);
   const base = photoPath.slice(0, photoPath.length - extname(photoPath).length);
