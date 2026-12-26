@@ -30,7 +30,10 @@ Each phase is usable on its own and gets its own task-level plan before it is bu
 **Order (Sam, 2026-12-26):** 3 and 4 were built together. The extension is next.
 
 ### 2. Chrome extension
-- First, read Vendoo's item form in your logged-in browser and check its terms on automation.
+- **On hold for Sam's call (2026-12-26).** [Vendoo's terms](https://www.vendoo.co/terms) (updated 2023-11-02) bar access
+  "through automated or non-human means, whether through a bot, script or otherwise", with no exception for a person
+  pressing Save, and let Vendoo close an account without warning. The form has not been read.
+- After that call: read Vendoo's item form in your logged-in browser.
 - Pairing: the desktop app listens on a fixed port with a saved token and accepts only this extension.
   (Today both port and token are random each launch.)
 - Side panel: pick an item, **Fill Vendoo**, including photos. Unfilled fields are listed. You press Save.
