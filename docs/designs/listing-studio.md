@@ -45,10 +45,10 @@ Each phase is usable on its own and gets its own task-level plan before it is bu
 
 **Done when:** an item starts without a file picker.
 
-### 4. Fold in Listing Prep (built 2026-12-26; the old window retires once Sam has used this)
-- Listing Prep gets a windowless mode (photos and crops in, cutouts out) that the app runs.
+### 4. Fold in Listing Prep (built 2026-12-26)
+- Listing Prep is a windowless worker (photos and crops in, cutouts out) that the app runs.
   It stays in its own repo: it is GPL-3.0, resell-agent is MIT.
-- Crop editor and 1:1 / 3:4 locks are rebuilt in the app. Then the old window and its folder watcher retire.
+- Crop editor and 1:1 / 3:4 locks are in the app. The old window and its folder watcher were removed 2026-12-26, after Sam took a real item through.
 
 **Done when:** photo to listing happens in one window.
 
