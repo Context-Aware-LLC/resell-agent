@@ -1,6 +1,6 @@
 import { estimatedItemDimensions, itemTypeOf } from "../item-type.js";
 import { complete, parseJson, type Msg } from "./anthropic.js";
-import { DESCRIPTION_LIMITS, type ItemAttributes, type ListingDraft, type Platform, type PriceSuggestion } from "../types.js";
+import { DESCRIPTION_LIMITS, type GeneralListing, type ItemAttributes, type ListingDraft, type Platform, type PriceSuggestion } from "../types.js";
 
 const VOICE: Record<Platform, string> = {
   ebay:
@@ -108,6 +108,25 @@ async function generateTemplated(attrs: ItemAttributes, price: PriceSuggestion, 
   return renderDescription(parts, limit);
 }
 
+/** What the writer sees: the item's values, without the labels of where each came from. */
+const facts = (attrs: ItemAttributes): ItemAttributes => ({ ...attrs, dimensions: estimatedItemDimensions(attrs), sources: undefined });
+
+const systemFor = (attrs: ItemAttributes): string =>
+  itemTypeOf(attrs) === "shoes"
+    ? SYSTEM + "\nFor footwear, omit estimated overall dimensions from the title and description. Keep the known shoe size."
+    : SYSTEM;
+
+const GENERAL =
+  "One listing reused as is on every marketplace, through a crossposting tool. Title up to 80 characters: brand, item, " +
+  "size, color, key terms buyers search. Description is plain and scannable: what it is, material, size and " +
+  "measurements when known, condition, and every flaw. No emojis, hashtags, price, or marketplace names.";
+
+export async function generateGeneral(attrs: ItemAttributes, ask: Ask = complete): Promise<GeneralListing> {
+  const content = `Platform rules: ${GENERAL}\n\nAttributes: ${JSON.stringify(facts(attrs))}\n\n${REPLY}\nWrite the listing as JSON.`;
+  const { title, description } = parseJson<Reply>(await ask(systemFor(attrs), [{ role: "user", content }], 2500));
+  return { title: title.slice(0, 80), description };
+}
+
 export async function generateListing(
   attrs: ItemAttributes,
   price: PriceSuggestion,
@@ -115,10 +134,8 @@ export async function generateListing(
   ask: Ask = complete
 ): Promise<ListingDraft> {
   const limit = DESCRIPTION_LIMITS[platform];
-  const listingAttrs = { ...attrs, dimensions: estimatedItemDimensions(attrs) };
-  const system = itemTypeOf(attrs) === "shoes"
-    ? SYSTEM + "\nFor footwear, omit estimated overall dimensions from the title and description. Keep the known shoe size."
-    : SYSTEM;
+  const listingAttrs = facts(attrs);
+  const system = systemFor(attrs);
   if (platform === "depop" && limit) {
     const description = await generateTemplated(listingAttrs, price, limit, ask, system);
     return { platform, title: "", description, price: price.suggested, condition: attrs.condition };

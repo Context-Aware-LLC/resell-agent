@@ -2,6 +2,12 @@ import type { ItemType } from "./item-type.js";
 
 export type Platform = "ebay" | "poshmark" | "depop";
 
+/** The fields an item has, whichever marketplace it goes to. */
+export type FieldName =
+  | "category" | "brand" | "size" | "color" | "material" | "condition"
+  | "flaws" | "measurements" | "weight" | "retail" | "price";
+export type FieldSource = "you" | "photo" | "looked up" | "guessed";
+
 export interface ItemAttributes {
   brand: string | null;
   brandInferred: boolean; // true = inferred from design signatures, not read off a label
@@ -19,6 +25,7 @@ export interface ItemAttributes {
   originalRetail: number | null;
   resaleLow?: number | null;
   resaleHigh?: number | null;
+  sources?: Partial<Record<FieldName, FieldSource>>; // where each value came from; absent on old drafts
 }
 
 export interface Comp {
@@ -99,6 +106,12 @@ export interface ListingDraft {
   marketFields?: MarketFields;
 }
 
+/** One marketplace-neutral text, for the crosslister. */
+export interface GeneralListing {
+  title: string;
+  description: string;
+}
+
 export interface DraftBundle {
   attributes: ItemAttributes;
   price: PriceSuggestion;
@@ -106,4 +119,5 @@ export interface DraftBundle {
   comparison: PlatformStat[];
   retail: RetailListing[]; // where the exact piece sells new, when identified
   listings: ListingDraft[];
+  general?: GeneralListing;
 }

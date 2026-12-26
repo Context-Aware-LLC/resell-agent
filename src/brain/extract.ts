@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { extname } from "node:path";
 import { complete, parseJson, type Msg } from "./anthropic.js";
-import { estimatedItemDimensions, ITEM_TYPES } from "../item-type.js";
-import type { ItemAttributes } from "../types.js";
+import { withSources } from "../item-fields.js";
+import { ITEM_TYPES } from "../item-type.js";
+import type { FieldName, ItemAttributes } from "../types.js";
 
 function mediaType(path: string): string {
   const e = extname(path).toLowerCase();
@@ -16,6 +17,8 @@ function imageBlock(path: string) {
   const data = readFileSync(path).toString("base64");
   return { type: "image" as const, source: { type: "base64" as const, media_type: mediaType(path), data } };
 }
+
+const REPORTED: FieldName[] = ["category", "brand", "size", "color", "material", "condition", "flaws", "measurements", "weight", "retail"];
 
 const SYSTEM = `You are a resale cataloging assistant. Given photos of a used item and optional
 seller notes, identify its attributes for listing on eBay, Poshmark, and Depop.
@@ -35,7 +38,11 @@ model you recognise (e.g. "Embroidered Linen Midi Dress", "Jackie 1961 Small Hob
 "Quick Sneaker"). This enables retail and comp lookups for the exact piece. Use null
 unless you genuinely recognise the specific product; never invent a plausible name.
 
-For "dimensions", return null for all footwear (shoes, boots, heels, etc.). Do not
+The seller's notes are facts: use every detail they give (size, measurements, flaws,
+material, price paid new) in its field, ahead of your own reading or estimate.
+
+For "dimensions", when the notes give measurements, return those as written, for any
+item. Otherwise return null for all footwear (shoes, boots, heels, etc.). Do not
 guess overall footwear dimensions or include them in other fields. For other items,
 ESTIMATE the item's approximate size and return a short string
 like "≈ 15 x 11 x 4 in (estimate)". Base the estimate on the item's type and its
@@ -54,6 +61,12 @@ range for this piece in this condition, as photographed. Integers, high above lo
 never 0. This is resale, not new retail. Wider if uncertain. originalRetail stays
 the new-price estimate when you know one.
 
+For "sources", say where each value came from: "notes" when the seller's notes say it,
+"photo" when it is readable or plainly visible in a photo (a label, a tag, the color,
+visible wear), "guess" when you estimated or inferred it. A size without a visible label
+or a note is null, so it is never a "guess". Material is "photo" only from a fabric or
+care label; judged by look, it is a "guess".
+
 Reply with ONLY a JSON object, no prose, matching this shape:
 {
   "brand": string|null,
@@ -71,7 +84,8 @@ Reply with ONLY a JSON object, no prose, matching this shape:
   "shippingWeightLb": number,
   "originalRetail": number|null,
   "resaleLow": number,
-  "resaleHigh": number
+  "resaleHigh": number,
+  "sources": { ${REPORTED.map((name) => `"${name}": "notes"|"photo"|"guess"`).join(", ")} }
 }`;
 
 export async function extractAttributes(
@@ -92,6 +106,6 @@ export async function extractAttributes(
     },
   ];
   const raw = await ask(SYSTEM, [{ role: "user", content }], 2500);
-  const attrs = parseJson<ItemAttributes>(raw);
-  return { ...attrs, dimensions: estimatedItemDimensions(attrs) };
+  const { sources, ...attrs } = parseJson<ItemAttributes & { sources?: unknown }>(raw);
+  return withSources(attrs, sources, notes);
 }

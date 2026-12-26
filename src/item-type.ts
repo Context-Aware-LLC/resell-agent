@@ -37,7 +37,7 @@ export function itemTypeOf(attrs: Partial<ItemAttributes> | undefined): ItemType
   return KEYWORDS.find(([, re]) => re.test(text))?.[0] ?? "other";
 }
 
-/** The dimensions field contains model estimates, not tagged sizes or package measurements. */
+/** Estimated measurements mean nothing for shoes, so only ones Sam gave are kept. */
 export function estimatedItemDimensions(attrs: ItemAttributes): string | null {
-  return itemTypeOf(attrs) === "shoes" ? null : attrs.dimensions;
+  return itemTypeOf(attrs) === "shoes" && attrs.sources?.measurements !== "you" ? null : attrs.dimensions;
 }

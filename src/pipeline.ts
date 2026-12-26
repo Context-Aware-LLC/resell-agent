@@ -1,6 +1,6 @@
 import { extractAttributes } from "./brain/extract.js";
 import { resolvePrice, compareByPlatform } from "./brain/price.js";
-import { generateListing } from "./brain/listing.js";
+import { generateGeneral, generateListing } from "./brain/listing.js";
 import { mapDepopFields } from "./brain/market-fields.js";
 import { fillAspects } from "./brain/aspects.js";
 import { getActiveComps, getSoldComps } from "./ebay/browse.js";
@@ -13,6 +13,7 @@ import { getImageGuess } from "./imagesearch.js";
 import { getGoogleVisionGuess } from "./google-vision.js";
 import { getBingVisualGuess } from "./bing-visual.js";
 import { matchBrand } from "./brandvision.js";
+import { withLookups } from "./item-fields.js";
 import { getRetail } from "./retail.js";
 import { validPackageWeightLb } from "./publish.js";
 import type { Comp, ItemAttributes, DraftBundle, Platform } from "./types.js";
@@ -69,7 +70,9 @@ export async function buildDraft(
   photoPaths: string[],
   notes: string,
   platforms: Platform[] = ["ebay", "poshmark", "depop"],
-  imageUrl?: string
+  imageUrl?: string,
+  /** `general`: also write the marketplace-neutral text (the GUI's item page). One more model call. */
+  options: { general?: boolean } = {}
 ): Promise<DraftBundle> {
   // Optional brand leads fed into the vision step (all gated, null when off):
   // local CLIP, official Google Vision web detection, unofficial URL scrape.
@@ -85,19 +88,21 @@ export async function buildDraft(
     urlGuess ? `reverse-image search: "${urlGuess}"` : null,
     clip ? `visual brand match: ${clip.brand} (${Math.round(clip.score * 100)}%)` : null,
   ].filter(Boolean);
-  const attributes = await extractAttributes(photoPaths, notes, leads.join("; ") || undefined);
+  const read = await extractAttributes(photoPaths, notes, leads.join("; ") || undefined);
 
   const [comps, retail] = await Promise.all([
-    gatherComps(attributes, platforms),
-    getRetail(attributes),
+    gatherComps(read, platforms),
+    getRetail(read),
   ]);
+  const attributes = withLookups(read, retail);
 
   const price = resolvePrice(comps, attributes, retail);
   const comparison = compareByPlatform(comps);
 
-  const listings = await Promise.all(
-    platforms.map((p) => generateListing(attributes, price, p))
-  );
+  const [general, ...listings] = await Promise.all([
+    options.general ? generateGeneral(attributes) : undefined,
+    ...platforms.map((p) => generateListing(attributes, price, p)),
+  ]);
 
   // Enrich the eBay listing with a resolved category + item specifics so `post`
   // needs no manual --category and buyers get eBay's search-weighted aspects.
@@ -115,5 +120,5 @@ export async function buildDraft(
   const depop = listings.find((l) => l.platform === "depop");
   if (depop) depop.marketFields = { depop: await mapDepopFields(attributes) };
 
-  return { attributes, price, comps, comparison, retail, listings };
+  return { attributes, price, comps, comparison, retail, listings, ...(general ? { general } : {}) };
 }
