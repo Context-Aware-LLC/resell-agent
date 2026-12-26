@@ -189,8 +189,8 @@ export function turnBox(box: Box, size: [number, number], quarterTurns: number):
 ```
 
 Behavior: whole pixels, always inside the photo. A drawn box under 5 px on a side is `null`. Moving keeps the size.
-With a ratio, a corner drag keeps the opposite corner fixed, an edge drag keeps the opposite edge fixed and stays
-centered on the other axis, and the box stops growing at the photo's edge. `fitRatio` keeps the center where it can and
+With a ratio, a corner drag keeps the opposite corner fixed, an edge drag keeps the opposite edge fixed and grows
+both ways on the other axis, sliding along the photo's edge when it meets one, and the box never leaves the photo. `fitRatio` keeps the center where it can and
 grows rather than cuts, and is `null` when the photo is smaller than one ratio unit. Turns are clockwise.
 
 Steps:

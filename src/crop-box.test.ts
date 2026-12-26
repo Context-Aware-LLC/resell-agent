@@ -22,7 +22,9 @@ test("free drags", () => {
 test("locked drags keep the opposite corner or edge", () => {
   assert.deepEqual(dragBox("se", [300, 300], [400, 400], start, size, [1, 1]), [100, 100, 400, 400]);
   assert.deepEqual(dragBox("nw", [100, 100], [-5000, -5000], start, size, [1, 1]), [0, 0, 300, 300], "it stops growing at the photo's edge");
-  assert.deepEqual(dragBox("e", [300, 200], [400, 200], start, size, [1, 1]), [100, 50, 400, 350], "centered on the other axis");
+  assert.deepEqual(dragBox("e", [300, 200], [400, 200], start, size, [1, 1]), [100, 50, 400, 350], "both sides grow on the other axis");
+  assert.deepEqual(dragBox("e", [900, 100], [1000, 100], [700, 0, 900, 200], size, [1, 1]), [700, 0, 1000, 300], "a box at the photo's edge still grows, away from that edge");
+  assert.deepEqual(dragBox("s", [900, 200], [900, 500], [800, 0, 1000, 200], size, [1, 1]), [500, 0, 1000, 500], "from the upper right corner too");
   assert.deepEqual(dragBox("draw", [500, 400], [200, 300], null, size, [3, 4])?.slice(2), [500, 400], "drawing up and left ends at the start point");
 });
 

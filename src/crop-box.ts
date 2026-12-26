@@ -67,9 +67,9 @@ export function dragBox(
     return drawing && (free[2] - free[0] < smallest || free[3] - free[1] < smallest) ? null : free;
   }
 
-  // Locked: the side or corner opposite the pointer stays put, and an axis that is not dragged grows both ways from its center.
-  const roomX = across > 0 ? size[0] - left : across < 0 ? right : Math.min(left + right, 2 * size[0] - left - right);
-  const roomY = down > 0 ? size[1] - top : down < 0 ? bottom : Math.min(top + bottom, 2 * size[1] - top - bottom);
+  // Locked: the side or corner opposite the pointer stays put, and an axis that is not dragged grows both ways, sliding along when it meets the photo's edge.
+  const roomX = across > 0 ? size[0] - left : across < 0 ? right : size[0];
+  const roomY = down > 0 ? size[1] - top : down < 0 ? bottom : size[1];
   const most = Math.min(Math.floor(roomX / ratio[0]), Math.floor(roomY / ratio[1]));
   const least = Math.ceil(smallest / Math.min(ratio[0], ratio[1]));
   const wantX = across ? (right - left + across * dx) / ratio[0] : 0;
@@ -79,8 +79,8 @@ export function dragBox(
   const units = clampTo(wanted, least, most);
   const width = units * ratio[0];
   const height = units * ratio[1];
-  const x = across > 0 ? left : across < 0 ? right - width : Math.floor((left + right - width) / 2);
-  const y = down > 0 ? top : down < 0 ? bottom - height : Math.floor((top + bottom - height) / 2);
+  const x = across > 0 ? left : across < 0 ? right - width : clampTo(Math.floor((left + right - width) / 2), 0, size[0] - width);
+  const y = down > 0 ? top : down < 0 ? bottom - height : clampTo(Math.floor((top + bottom - height) / 2), 0, size[1] - height);
   return [x, y, x + width, y + height];
 }
 
