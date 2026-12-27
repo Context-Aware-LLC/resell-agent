@@ -285,6 +285,28 @@ test("a ratio refits the crop, also one that is still being suggested", async ()
   await (await cutNumber(3)).finish("green");
 });
 
+test("a ratio belongs to the item: every photo, later ones, and photos added to the item after it is built", async () => {
+  const prep = await hold("red", "blue");
+  await patch(prep, 0, { crop: [0, 0, 300, 100] });
+  await patch(prep, 1, { ratio: "1:1" });
+  await api("POST", `/api/prep/${prep.id}/photos`, await files("green"));
+  assert.deepEqual((await see(prep.id)).photos.map((p) => [p.ratio, p.crop]), [["1:1", [0, 0, 300, 300]], ["1:1", null], ["1:1", null]]);
+  await go(prep);
+  await (await cutNumber(0)).finish("green");
+  // Each suggestion is fitted and cut again, except the crop drawn by hand.
+  for (const n of [1, 2, 3, 4]) await (await cutNumber(n)).finish("green", { crop: asked[n].request.manual ? asked[n].request.crop : [10, 10, 110, 60], suggested: [10, 10, 110, 60] });
+  await settled(prep);
+  await patch(prep, 1, { suggestion: true });
+  assert.deepEqual((await see(prep.id)).photos[1].ratio, "1:1", "taking the suggestion keeps the ratio");
+  assert.deepEqual((await see(prep.id)).photos[1].crop, [10, 0, 110, 100]);
+  await (await cutNumber(5)).finish("green");
+  await settled(prep);
+  const item = (await build(prep.id)).body;
+  const later = await api<PrepView>("POST", `/api/prep?item=${item.draftId}`, await files("red"));
+  assert.equal(later.body.photos[0].ratio, "1:1");
+  assert.equal((await hold("red")).photos[0].ratio, "free", "a new item starts free");
+});
+
 test("another model cuts every photo again", async () => {
   const prep = await upload("red");
   await cutAll(prep, "green");

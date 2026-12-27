@@ -1,0 +1,38 @@
+<!doctype html>
+<!-- A SYNTHETIC new-item form for extension.test.ts, with the kinds of fields crosslisters use. Not a copy of anyone's page. -->
+<meta charset="utf-8"><title>New item</title>
+<form onsubmit="saves++; return false">
+  <div><div><input id="f1" type="file" accept="image/*" multiple style="display:none"></div></div>
+  <div class="field"><span>Cost of Goods</span><div><input id="f2" value="7"></div></div>
+  <div class="field"><label for="f3">Title*</label><input id="f3" maxlength="40"><small>0/40</small></div>
+  <textarea id="f4" placeholder="Description"></textarea>
+  <div class="field"><p>Price ($)</p><div><div><input id="f5" type="number"></div></div></div>
+  <div class="field"><label id="l6">Brand</label><input id="f6" role="combobox" aria-labelledby="l6" aria-autocomplete="list" aria-expanded="false"></div>
+  <div class="field"><label>Condition <input id="f7" role="combobox" aria-expanded="false" readonly></label></div>
+  <div class="field"><label>Primary Color <select id="f8"><option value="">Choose</option><option value="b1">Black</option><option value="b2">Blue</option></select></label></div>
+  <div class="field"><label>Notes for me <input id="f9"></label></div>
+  <button id="save">Save</button>
+</form>
+<div id="menu"></div>
+<script>
+  var saves = 0, photos = [];
+  // React keeps the last value it knows per field and ignores an input event that brings nothing new.
+  var title = document.getElementById('f3'), known = '', real = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value'), titleState = '';
+  Object.defineProperty(title, 'value', { get: function () { return real.get.call(this); }, set: function (v) { known = v; real.set.call(this, v); } });
+  title.addEventListener('input', function () { if (title.value !== known) { known = title.value; titleState = title.value; } });
+  document.getElementById('f1').addEventListener('change', function (e) { photos = Array.from(e.target.files).map(function (f) { return f.name + ':' + f.type + ':' + (f.size > 100); }); });
+  var menus = { f6: ['Patagonia', 'Patagonia Kids', 'Prada'], f7: ['New With Tags/Box', 'New Without Tags/Box', 'Pre-Owned - Excellent', 'Pre-Owned - Good', 'Poor (Major flaws)'] };
+  Object.keys(menus).forEach(function (id) {
+    var input = document.getElementById(id), menu = document.getElementById('menu');
+    var open = function () {
+      input.setAttribute('aria-expanded', 'true');
+      var typed = id === 'f6' ? input.value.toLowerCase() : '';
+      setTimeout(function () {
+        menu.innerHTML = menus[id].filter(function (t) { return t.toLowerCase().indexOf(typed) === 0; }).map(function (t) { return '<div role="option">' + t + '</div>'; }).join('');
+        menu.querySelectorAll('div').forEach(function (o) { o.onclick = function () { input.value = o.textContent; input.dataset.picked = o.textContent; menu.innerHTML = ''; input.setAttribute('aria-expanded', 'false'); }; });
+      }, 200);
+    };
+    input.addEventListener('mousedown', open);
+    if (id === 'f6') input.addEventListener('input', open);
+  });
+</script>

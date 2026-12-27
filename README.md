@@ -256,7 +256,7 @@ and use each listing's **Copy listing** button. The GUI binds to loopback by def
 2. **Prepare.** Nothing is cut out until you press **Cut out checked photos**. Until then (or later) **Add more
    photos** brings in others, from any folder. Uncheck a photo that is ready as it is: it goes in the listing
    untouched. Checked ones get a suggested crop and a cutout on white, 1280 × 1280. Drag the crop
-   box, lock it to 1:1 or 3:4, turn the photo, or choose per photo between **Cutout**, **Original**
+   box, lock every photo of the item to 1:1 or 3:4, turn the photo, or choose per photo between **Cutout**, **Original**
    and **Leave out**. The listing gets what you choose; the writer always reads the originals, so
    a tag lost in a cutout still counts.
 
@@ -346,6 +346,17 @@ what the item has sold for.
 crosslister's form. Click a value to copy it (a tick marks what you have copied) and drag
 the photos, one or all, onto the form. It never reads or touches the other site. Dragging
 needs the desktop app; with `npm run gui`, use **Folder**.
+
+#### Browser panel
+
+The `extension` folder is a Chrome extension that docks an item beside Vendoo's form. Each value has its own **Fill**
+button: check it, fix it if needed (the item keeps the change), and click. **Add photos** hands over all the item's photos.
+A dropdown is set only when an option matches exactly. If a field is not found, click into it on the page and use **Put it in
+the field I clicked**. The panel never presses Save.
+
+To install: open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick the `extension`
+folder. The app must be running; the panel reaches it on `127.0.0.1:47615`. Another crosslister is an entry in
+`extension/sites.js` and its address in `extension/manifest.json`.
 
 Marketplace cards and publishing are on **Drafts & posting**. Its list shows every stored GUI draft, newest first, with its first
 photo, title, price, created time and each market's state (a published one links

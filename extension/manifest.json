@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Resell Agent panel",
+  "version": "0.1.0",
+  "description": "Your item beside the crosslister's form. Click a field to fill it.",
+  "minimum_chrome_version": "116",
+  "permissions": ["sidePanel", "scripting"],
+  "host_permissions": ["http://127.0.0.1/*", "https://*.vendoo.co/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Open the Resell Agent panel" },
+  "side_panel": { "default_path": "panel.html" },
+  "icons": { "128": "icon.png" }
+}

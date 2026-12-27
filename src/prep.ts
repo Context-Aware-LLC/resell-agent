@@ -25,11 +25,26 @@ export interface PrepHandover {
   originals: string[];
   listedCount: number;
   inboxIds: string[];
+  ratio: CropRatio;
   store(dir: string, firstIndex: number): Promise<UploadedPhoto[]>;
 }
 
 const USES: readonly unknown[] = ["cutout", "original", "leave out"];
 const RATIOS: Record<CropRatio, [number, number] | null> = { free: null, "1:1": [1, 1], "3:4": [3, 4] };
+export const isCropRatio = (value: unknown): value is CropRatio => typeof value === "string" && Object.hasOwn(RATIOS, value);
+const fits = (size: [number, number], ratio: CropRatio) => !RATIOS[ratio] || fitRatio([0, 0, ...size], size, RATIOS[ratio]) !== null;
+
+/** Gives a photo a shape and fits its crop to it. True when its cutout no longer matches. */
+function setRatio(photo: StoredPhoto, name: CropRatio): boolean {
+  photo.ratio = name;
+  const ratio = RATIOS[name];
+  if (!ratio || !photo.crop) return false;
+  const fitted = fitRatio(photo.crop, photo.size, ratio)!;
+  const changed = !photo.manual || fitted.some((edge, i) => edge !== photo.crop![i]);
+  photo.crop = fitted;
+  photo.manual = true;
+  return changed;
+}
 
 interface StoredPhoto extends Omit<PrepPhoto, "originalUrl" | "cutoutUrl"> {
   /** The photo as it came in, upright. Every turn is made from this one, so quality is lost once. */
@@ -48,6 +63,8 @@ interface Prep {
   id: string;
   dir: string;
   model: CutModel;
+  /** One shape for the whole item: every photo has it, and so do photos added later. */
+  ratio: CropRatio;
   photos: StoredPhoto[];
   /** Changes run one after the other: a turn takes a moment to make its file. */
   changes: Promise<unknown>;
@@ -194,15 +211,14 @@ export function createPrepStore(root: string, worker: PrepWorker | null) {
     const has = (key: string) => body[key] !== undefined;
     if (!["crop", "ratio", "turn", "use", "suggestion"].some(has)) throw new HttpError(400, "Nothing to change.");
     if (has("turn") && body.turn !== 1 && body.turn !== -1) throw new HttpError(400, "turn must be 1 or -1.");
-    if (has("ratio") && !Object.hasOwn(RATIOS, String(body.ratio))) throw new HttpError(400, "Unknown crop ratio.");
+    if (has("ratio") && !isCropRatio(body.ratio)) throw new HttpError(400, "Unknown crop ratio.");
     if (has("use") && !USES.includes(body.use)) throw new HttpError(400, "Unknown use for a photo.");
     if (has("suggestion") && body.suggestion !== true) throw new HttpError(400, "suggestion must be true.");
     if (body.use === "cutout" && !worker) throw new HttpError(400, "Photos cannot be cut out on this computer.");
     const size: [number, number] = has("turn") ? [photo.size[1], photo.size[0]] : photo.size;
     const crop = has("crop") ? parseCrop(body.crop, size) : undefined;
     const ratioName = has("ratio") ? (body.ratio as CropRatio) : photo.ratio;
-    const ratio = RATIOS[ratioName];
-    if (has("ratio") && ratio && !fitRatio([0, 0, ...size], size, ratio)) throw new HttpError(400, "This photo is too small for that crop ratio.");
+    if (has("ratio") && !prep.photos.every((other) => fits(other === photo ? size : other.size, ratioName))) throw new HttpError(400, "This photo is too small for that crop ratio.");
 
     let recut = false;
     if (has("turn")) {
@@ -214,16 +230,17 @@ export function createPrepStore(root: string, worker: PrepWorker | null) {
       photo.crop = crop;
       photo.manual = true;
       recut = true;
-    } else if (has("ratio") && ratio && photo.crop) {
-      const fitted = fitRatio(photo.crop, photo.size, ratio)!;
-      recut ||= !photo.manual || fitted.some((edge, i) => edge !== photo.crop![i]);
-      photo.crop = fitted;
-      photo.manual = true;
+    } else if (has("ratio")) {
+      recut = setRatio(photo, ratioName) || recut;
+    }
+    if (has("ratio")) {
+      prep.ratio = ratioName;
+      for (const other of prep.photos) if (other !== photo && setRatio(other, ratioName)) queue(other);
     }
     if (has("suggestion")) {
-      photo.ratio = "free";
       photo.manual = false;
       photo.crop = photo.suggested;
+      setRatio(photo, photo.ratio);
       recut = true;
     }
     if (has("use")) {
@@ -238,7 +255,7 @@ export function createPrepStore(root: string, worker: PrepWorker | null) {
   }
 
   /** Stores photos in the prep's folder, numbered after the ones already there. */
-  async function load(sources: PrepSource[], dir: string, before: StoredPhoto[]): Promise<StoredPhoto[]> {
+  async function load(sources: PrepSource[], dir: string, before: StoredPhoto[], ratio: CropRatio): Promise<StoredPhoto[]> {
     if (before.length + sources.length > GUI_MAX_PHOTO_COUNT) throw new HttpError(413, `Choose no more than ${GUI_MAX_PHOTO_COUNT} photos.`);
     const sharp = (await import("sharp")).default;
     const stored = await storePhotos(sources.map((source) => source.input), dir, before.length);
@@ -248,9 +265,10 @@ export function createPrepStore(root: string, worker: PrepWorker | null) {
       if (total > GUI_MAX_TOTAL_PHOTO_BYTES) throw new HttpError(413, "The photos exceed the total size limit.");
       return await Promise.all(stored.map(async ({ path }, i): Promise<StoredPhoto> => {
         const { width, height } = await sharp(path).metadata();
+        const size: [number, number] = [width, height];
         return {
-          id: `p${before.length + i + 1}`, base: path, path, turns: 0, size: [width, height], state: worker ? "idle" : "done", use: worker ? "cutout" : "original",
-          crop: null, suggested: null, manual: false, ratio: "free", note: "", revision: 0, cutout: null, fellBack: false, inboxId: sources[i].inboxId,
+          id: `p${before.length + i + 1}`, base: path, path, turns: 0, size, state: worker ? "idle" : "done", use: worker ? "cutout" : "original",
+          crop: null, suggested: null, manual: false, ratio: fits(size, ratio) ? ratio : "free", note: "", revision: 0, cutout: null, fellBack: false, inboxId: sources[i].inboxId,
         };
       }));
     } catch (error) {
@@ -260,14 +278,14 @@ export function createPrepStore(root: string, worker: PrepWorker | null) {
   }
 
   return {
-    async create(sources: PrepSource[]): Promise<PrepView> {
+    async create(sources: PrepSource[], ratio: CropRatio = "free"): Promise<PrepView> {
       if (!sources.length) throw new HttpError(400, "Choose at least one photo.");
       const id = randomUUID();
       const dir = join(root, id);
       await mkdir(dir, { recursive: true, mode: 0o700 });
       try {
-        const photos = await load(sources, dir, []);
-        const prep: Prep = { id, dir, model: "BiRefNet", photos, changes: Promise.resolve(), building: false };
+        const photos = await load(sources, dir, [], ratio);
+        const prep: Prep = { id, dir, model: "BiRefNet", ratio, photos, changes: Promise.resolve(), building: false };
         preps.set(id, prep);
         return view(prep);
       } catch (error) {
@@ -281,7 +299,7 @@ export function createPrepStore(root: string, worker: PrepWorker | null) {
     /** More photos after the ones already there. A phone photo that is there already is skipped. */
     addPhotos: (id: string, sources: PrepSource[]): Promise<PrepView> => change(id, async (prep) => {
       const fresh = sources.filter(({ inboxId }) => !inboxId || !prep.photos.some((photo) => photo.inboxId === inboxId));
-      prep.photos.push(...await load(fresh, prep.dir, prep.photos));
+      prep.photos.push(...await load(fresh, prep.dir, prep.photos, prep.ratio));
     }),
 
     /** Sends the photos marked for a cutout that have none yet. */
@@ -339,6 +357,7 @@ export function createPrepStore(root: string, worker: PrepWorker | null) {
         const result = await work({
           originals: prep.photos.map((photo) => photo.path),
           listedCount: listed.length,
+          ratio: prep.ratio,
           inboxIds: prep.photos.flatMap((photo) => photo.inboxId ?? []),
           async store(dir, firstIndex) {
             const added: UploadedPhoto[] = [];

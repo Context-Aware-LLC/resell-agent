@@ -157,7 +157,7 @@ async function startPrep(init, used) {
   paintPicks();
   setStatus('Loading the photos...', 'info');
   try {
-    var response = await apiFetch('/api/prep' + (into ? '/' + into.id + '/photos' : ''), init);
+    var response = await apiFetch('/api/prep' + (into ? '/' + into.id + '/photos' : flow.addTo ? '?item=' + encodeURIComponent(flow.addTo) : ''), init);
     var payload = await responsePayload(response);
     if (!response.ok) throw new Error(payload.error || 'Could not load the photos');
     if (into && (!flow.prep || flow.prep.id !== into.id)) return;
@@ -525,7 +525,8 @@ export const PREPARE_HTML = `
         </div>
         <p id="photo-note" class="photo-note" aria-live="polite"></p>
         <div id="photo-controls" class="photo-controls">
-          <div data-cut-only><span>Crop</span>${toggles("ratio", RATIO_LABELS)}<button type="button" class="secondary small" data-suggestion>Use suggestion</button><button type="button" class="secondary small" data-whole>Whole photo</button></div>
+          <div data-cut-only><span>All photos</span>${toggles("ratio", RATIO_LABELS)}</div>
+          <div data-cut-only><span>This crop</span><button type="button" class="secondary small" data-suggestion>Use suggestion</button><button type="button" class="secondary small" data-whole>Whole photo</button></div>
           <div><span>Turn</span><button type="button" class="secondary small" data-turn="-1">&#8634; Left</button><button type="button" class="secondary small" data-turn="1">&#8635; Right</button></div>
           <div><span>In the listing</span>${toggles("use", USE_LABELS)}</div>
         </div>`;

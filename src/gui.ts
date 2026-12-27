@@ -1,4 +1,5 @@
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { chmod, copyFile, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -33,7 +34,7 @@ import {
   GUI_MAX_IMAGE_PIXELS, GUI_MAX_PHOTO_COUNT, GUI_MAX_TOTAL_PHOTO_BYTES, HttpError, storePhotos, type UploadedPhoto,
 } from "./photo-store.js";
 import { renderPanel } from "./panel.js";
-import { createPrepStore, type PrepSource, type PrepStore } from "./prep.js";
+import { createPrepStore, isCropRatio, type CropRatio, type PrepSource, type PrepStore } from "./prep.js";
 import { INBOX_HTML, PREP_CSS, PREPARE_HTML } from "./prep-client.js";
 import { createPrepWorker, findPrepCommand, type PrepWorker } from "./prep-worker.js";
 import { PLATFORM_NAMES, type DraftBundle, type Platform } from "./types.js";
@@ -50,6 +51,8 @@ interface DraftRecord {
   guiSkuPrefix?: string;
   /** The photo files eBay's listing was made or last updated with. Unset until the photos are edited. */
   ebayPhotos?: string[];
+  /** The crop shape Sam chose for this item, kept for photos added later. */
+  cropRatio?: CropRatio;
 }
 
 const drafts = new Map<string, DraftRecord>();
@@ -686,7 +689,18 @@ function draftRecordPath(draftId: string): string {
   return join(DATA_DIR, draftId, "draft.json");
 }
 
-async function persistDraft(record: DraftRecord): Promise<void> {
+const draftWrites = new Map<string, Promise<void>>();
+
+/** One write at a time per item: the app and the browser panel can both save it, and Windows refuses overlapping renames. */
+function persistDraft(record: DraftRecord): Promise<void> {
+  const write = (draftWrites.get(record.draftId) ?? Promise.resolve()).catch(() => undefined).then(() => writeDraft(record));
+  draftWrites.set(record.draftId, write);
+  const forget = () => { if (draftWrites.get(record.draftId) === write) draftWrites.delete(record.draftId); };
+  write.then(forget, forget);
+  return write;
+}
+
+async function writeDraft(record: DraftRecord): Promise<void> {
   if (deletedDrafts.has(record.draftId)) return;
   const dir = await ensureDraftDir(record.draftId);
   const temporaryPath = join(dir, `.draft-${randomUUID()}.tmp`);
@@ -757,6 +771,7 @@ async function loadDraftRecords(): Promise<void> {
         ebay: metadata.ebay,
         guiSkuPrefix: metadata.guiSkuPrefix,
         ...(Array.isArray(metadata.ebayPhotos) ? { ebayPhotos: metadata.ebayPhotos } : {}),
+        ...(isCropRatio(metadata.cropRatio) ? { cropRatio: metadata.cropRatio } : {}),
       };
       const present: UploadedPhoto[] = [];
       for (const photo of record.photos) {
@@ -937,7 +952,7 @@ async function handleDraft(req: IncomingMessage, res: ServerResponse): Promise<v
   const prepId = form.get("prep");
   if (typeof prepId === "string") {
     const record = await preps.handOver(prepId, async (prep) => {
-      const saved = await buildItem((dir) => prep.store(dir, 0), notes, platforms, prep.originals);
+      const saved = await buildItem((dir) => prep.store(dir, 0), notes, platforms, prep.originals, prep.ratio);
       await markInboxUsed(prep.inboxIds);
       return saved;
     });
@@ -964,7 +979,7 @@ async function markInboxUsed(ids: string[]): Promise<void> {
 
 /** Writes and saves a new item. `readFrom` is what the writer looks at when that is not the listing's own photos. */
 async function buildItem(
-  store: (dir: string) => Promise<UploadedPhoto[]>, notes: string, platforms: Platform[], readFrom?: string[]
+  store: (dir: string) => Promise<UploadedPhoto[]>, notes: string, platforms: Platform[], readFrom?: string[], cropRatio?: CropRatio
 ): Promise<DraftRecord> {
   const draftId = randomUUID();
   const dir = await ensureDraftDir(draftId);
@@ -981,6 +996,7 @@ async function buildItem(
       createdAt: now,
       updatedAt: now,
       publishResults: [],
+      cropRatio,
     };
     drafts.set(draftId, record);
     await persistDraft(record);
@@ -1303,6 +1319,7 @@ async function handleAddPhotos(req: IncomingMessage, draftId: string, res: Serve
   const prepId = form.get("prep");
   if (typeof prepId === "string") {
     await preps.handOver(prepId, async (prep) => {
+      record.cropRatio = prep.ratio;
       await add(prep.listedCount, prep.store);
       await markInboxUsed(prep.inboxIds);
     });
@@ -1491,7 +1508,38 @@ export interface GuiHandle {
   host: string;
   /** An item's photo files in listing order, for the desktop app to drag. Empty when there is no such item. */
   photoPaths(draftId: string): string[];
+  /** Starts answering the browser panel (the extension folder), and gives the port. */
+  openExtension(port?: number): Promise<number>;
   close(): Promise<void>;
+}
+
+/** The port the browser panel looks for the app on (extension/panel.js). */
+export const EXTENSION_PORT = 47615;
+
+/**
+ * What the browser panel may do: list items, read one with its photos, and save an edit to one. A website cannot use it: the header
+ * makes a browser ask first, which is never answered, and the Host check stops a site that points its own name at this computer.
+ */
+async function handleExtension(req: IncomingMessage, res: ServerResponse, port: number): Promise<void> {
+  const origin = req.headers.origin;
+  if (req.headers.host !== `127.0.0.1:${port}` || req.headers["x-resell-panel"] !== "1" || (origin && !origin.startsWith("chrome-extension://"))) {
+    throw new HttpError(403, "Only the Resell Agent browser panel may ask.");
+  }
+  const parts = new URL(req.url ?? "/", "http://localhost").pathname.split("/").filter(Boolean);
+  if (req.method === "GET" && parts.length === 1 && parts[0] === "items") {
+    sendJson(res, 200, { items: draftListRows(drafts.values()).map(({ draftId, title }) => ({ draftId, title })) });
+    return;
+  }
+  const record = parts[0] === "item" ? drafts.get(parts[1] ?? "") : undefined;
+  if (!record) throw new HttpError(404, "That item was deleted.");
+  if (parts.length === 2 && req.method === "GET") {
+    sendJson(res, 200, {
+      draftId: record.draftId, general: generalListing(record.draft), fields: itemFields(record.draft),
+      photos: record.photos.map((photo) => basename(photo.path)),
+    });
+  } else if (parts.length === 2 && req.method === "PATCH") await handleDraftEdit(req, record.draftId, res);
+  else if (parts.length === 4 && parts[2] === "photo" && req.method === "GET") await handleDraftPhoto(res, record.draftId, parts[3]);
+  else throw new HttpError(404, "Not found");
 }
 
 export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): Promise<GuiHandle> {
@@ -1601,7 +1649,7 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
       const parts = url.pathname.split("/").filter(Boolean);
       if (parts[0] === "api" && parts[1] === "prep") {
         if (parts.length === 2 && method === "POST") {
-          sendJson(res, 200, await preps.create(await prepSources(req)));
+          sendJson(res, 200, await preps.create(await prepSources(req), drafts.get(url.searchParams.get("item") ?? "")?.cropRatio));
           return;
         }
         if (parts.length > 2 && await handlePrep(req, res, method, parts.slice(2))) return;
@@ -1685,6 +1733,22 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
     void cleanupAbandonedBuilds().catch(() => undefined);
   }, 60 * 60 * 1000);
   cleanupTimer.unref();
+  let extension: Server | undefined;
+  const openExtension = async (wanted = EXTENSION_PORT): Promise<number> => {
+    const bridge = createServer((request, response) => {
+      const { port } = bridge.address() as AddressInfo;
+      handleExtension(request, response, port).catch((error) => {
+        sendJson(response, error instanceof HttpError ? error.status : 500, { error: String(error instanceof Error ? error.message : error) });
+      });
+    });
+    bridge.requestTimeout = 120_000;
+    await new Promise<void>((done, fail) => {
+      bridge.once("error", fail);
+      bridge.listen(wanted, "127.0.0.1", done);
+    });
+    extension = bridge;
+    return (bridge.address() as AddressInfo).port;
+  };
   let closed = false;
   const close = async (): Promise<void> => {
     if (closed) return;
@@ -1696,6 +1760,8 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
     process.off("SIGINT", shutdown);
     process.off("SIGTERM", shutdown);
     if (typeof server.closeAllConnections === "function") server.closeAllConnections();
+    extension?.closeAllConnections();
+    extension?.close();
     await startedPreps.close();
     await new Promise<void>((resolveClose, rejectClose) => {
       server.close((error) => {
@@ -1721,5 +1787,5 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
     : `http://${urlHost(host)}:${actualPort}`;
   console.log(`GUI listening on ${accessUrl}`);
   const photoPaths = (draftId: string) => (drafts.get(draftId)?.photos ?? []).map((photo) => resolve(photo.path));
-  return { url: accessUrl, port: actualPort, host, photoPaths, close };
+  return { url: accessUrl, port: actualPort, host, photoPaths, openExtension, close };
 }

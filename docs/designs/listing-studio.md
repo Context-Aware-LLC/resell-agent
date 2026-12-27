@@ -40,6 +40,9 @@ Each phase is usable on its own and gets its own task-level plan before it is bu
   documentation does not say whether a form-filling extension is allowed; it called a tool "reasonable" if Sam reviews and
   finalizes each listing, and "mostly manual" the safest. No person at Vendoo has answered, so this is not permission
   under the terms. It does not cover agents browsing Vendoo.
+- **Browser panel (built 2026-12-26, `extension/`):** Sam accepted that risk and chose to build. One click fills one field, so
+  each click is his review; there is no fill-all, and nothing presses Save. It finds fields by their labels because the real
+  form has not been seen: **Copy this page's field names** gives what is needed to tune `extension/sites.js`.
 
 **Done when:** a real item reaches a saved Vendoo listing without retyping.
 
