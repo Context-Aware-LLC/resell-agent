@@ -36,8 +36,10 @@ Each phase is usable on its own and gets its own task-level plan before it is bu
   bar access "through automated or non-human means, whether through a bot, script or otherwise", with no exception for a
   person pressing Save, and let Vendoo close an account without warning. Sam chose the panel, and to ask Vendoo.
   A yes in writing reopens the extension; until then no agent opens Vendoo in Sam's browser either.
-- **2026-12-26, Vendoo replied (as Sam relayed it):** CSV import is not possible. A tool may fill the form as long as Sam
-  reviews each field himself. That reopens the extension; it does not cover agents browsing Vendoo.
+- **2026-12-26, Vendoo's AI support agent replied (email "Permission to autofill my own listings"):** no CSV import. Its
+  documentation does not say whether a form-filling extension is allowed; it called a tool "reasonable" if Sam reviews and
+  finalizes each listing, and "mostly manual" the safest. No person at Vendoo has answered, so this is not permission
+  under the terms. It does not cover agents browsing Vendoo.
 
 **Done when:** a real item reaches a saved Vendoo listing without retyping.
 
