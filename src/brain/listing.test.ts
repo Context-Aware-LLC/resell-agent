@@ -1,6 +1,6 @@
 // Listing generation against a scripted model. Run: npm test
 import assert from "node:assert";
-import { fitDescription, generateGeneral, generateListing, renderDescription, type DescriptionParts } from "./listing.js";
+import { fitDescription, generateGeneral, generateListing, renderDescription, titleCase, type DescriptionParts } from "./listing.js";
 import type { ItemAttributes, PriceSuggestion } from "../types.js";
 
 const attrs: ItemAttributes = {
@@ -20,7 +20,7 @@ const parts = (p: Partial<DescriptionParts>) =>
     assert.doesNotMatch(String(messages[0].content), /"sources"/);
     return JSON.stringify({ title: `${"x".repeat(70)} black heels`, description: "Scuffed heel tips." });
   });
-  assert.deepStrictEqual(general, { title: `${"x".repeat(70)} black`, description: "Scuffed heel tips." });
+  assert.deepStrictEqual(general, { title: `X${"x".repeat(69)} Black`, description: "Scuffed heel tips." });
 }
 
 // All platform prompts exclude legacy shoe estimates but retain the tagged size.
@@ -52,7 +52,13 @@ for (const platform of ["ebay", "poshmark", "depop", "offerup", "nextdoor"] as c
   assert.doesNotMatch(prompts[0], /"title"/);
 }
 // eBay still gets its title.
-assert.equal((await generateListing(attrs, price, "ebay", async () => reply("x"))).title, "Louboutin heels");
+assert.equal((await generateListing(attrs, price, "ebay", async () => reply("x"))).title, "Louboutin Heels");
+
+// Every word is capitalized; codes, brand spelling, units and "w/" are kept.
+assert.equal(titleCase("black leather pumps with bow, women's size 8"), "Black Leather Pumps With Bow, Women's Size 8");
+assert.equal(titleCase("NWT lululemon long-sleeve t-shirt EU 38", "lululemon"), "NWT lululemon Long-Sleeve T-Shirt EU 38");
+assert.equal(titleCase("iPhone case w/ strap 16 oz 5cm"), "iPhone Case w/ Strap 16 oz 5cm");
+assert.equal(titleCase("  étoile   dress "), "Étoile Dress");
 
 // Depop over the cap: one rewrite, then the closing and details are dropped before any flaw.
 {

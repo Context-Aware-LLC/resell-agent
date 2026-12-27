@@ -20,6 +20,7 @@ What changed for people using the app. Format based on [Keep a Changelog](https:
 - Copy buttons and a photo folder for posting to Poshmark, Depop, OfferUp and Nextdoor by hand.
 
 ### Changed
+- New titles capitalize every word, and a title that is too long is cut between words, never inside one.
 - Saved items stay until you delete them. Unpublished ones used to disappear after a day.
 - Items and Drafts & posting are separate pages.
 - Every marketplace is drafted by default, and Publish starts with only the ones that can post automatically.

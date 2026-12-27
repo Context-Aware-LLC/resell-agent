@@ -36,6 +36,30 @@ export function fitDescription(text: string, limit: number): string {
   return text.slice(0, cut).trimEnd();
 }
 
+const UNITS = /^(?:oz|lbs?|cm|mm|ml|kg)$/;
+
+/**
+ * Capitalizes every word, so titles look the same whatever the writer returns. Kept as written: words that
+ * already have a capital (NWT, iPhone), the brand's own spelling (lululemon), units after a number, and "w/".
+ */
+export function titleCase(title: string, brand?: string | null): string {
+  const text = title.trim().replace(/\s+/g, " ");
+  const kept: [number, number][] = [];
+  const name = brand?.trim();
+  if (name) for (let i = text.indexOf(name); i >= 0; i = text.indexOf(name, i + name.length)) kept.push([i, i + name.length]);
+  return text.replace(/[\p{L}\p{N}][\p{L}\p{N}\p{M}'’.]*/gu, (word, at: number) => {
+    if (!/^\p{Ll}[^\p{Lu}]*$/u.test(word)) return word;
+    if (kept.some(([from, to]) => at >= from && at + word.length <= to)) return word;
+    if (UNITS.test(word) && /\d ?$/.test(text.slice(0, at))) return word;
+    if (word === "w" && text[at + 1] === "/") return word;
+    return word[0].toUpperCase() + word.slice(1);
+  });
+}
+
+/** Cuts a title at the last whole word that fits. */
+const fitTitle = (title: string, limit: number): string =>
+  title.length > limit ? title.slice(0, limit + 1).replace(/\s+\S*$/, "").slice(0, limit) : title;
+
 type Ask = (system: string, messages: Msg[], maxTokens?: number) => Promise<string>;
 type Reply = { title: string; description: string };
 
@@ -131,7 +155,7 @@ const GENERAL =
 export async function generateGeneral(attrs: ItemAttributes, ask: Ask = complete): Promise<GeneralListing> {
   const content = `Platform rules: ${GENERAL}\n\nAttributes: ${JSON.stringify(facts(attrs))}\n\n${REPLY}\nWrite the listing as JSON.`;
   const { title, description } = parseJson<Reply>(await ask(systemFor(attrs), [{ role: "user", content }], 2500));
-  return { title: title.length > 80 ? title.slice(0, 81).replace(/\s+\S*$/, "").slice(0, 80) : title, description };
+  return { title: fitTitle(titleCase(title, attrs.brand), 80), description };
 }
 
 export async function generateListing(
@@ -180,7 +204,7 @@ export async function generateListing(
   if (limit) description = fitDescription(description, limit);
   return {
     platform,
-    title: title.slice(0, platform === "ebay" ? 80 : 120),
+    title: fitTitle(titleCase(title, attrs.brand), platform === "ebay" ? 80 : 120),
     description,
     price: price.suggested,
     condition: attrs.condition,
