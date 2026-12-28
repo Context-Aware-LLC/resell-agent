@@ -1,12 +1,14 @@
 import { cfg } from "../config.js";
 import { uploadEbayImages } from "./media.js";
-import { checkedAspects, ebayFetch } from "./sell.js";
+import { readLiveListing, type LiveListing } from "./live.js";
+import { checkedAspects, ebayFetch, PACKAGE_TYPE } from "./sell.js";
 import { conformAspects, getAspectSpecs } from "./taxonomy.js";
 import type { ListingDraft } from "../types.js";
 
 // Revises a live listing in place. eBay lets an Inventory API listing be changed only through the
-// Inventory API, and both update calls replace the whole record. So each starts from eBay's current
-// record and changes only the chosen fields: policies and everything else stay as they are.
+// Inventory API, and both update calls replace the whole record. That record does not follow edits made
+// on eBay's site: on 2026-12-28 sending it back reset a $19 price to an old $12. So each update starts
+// from the live listing's values and changes only the chosen fields.
 
 export const REVISE_FIELDS = {
   photos: "Photos",
@@ -43,6 +45,9 @@ interface Live {
   listingId: string;
   offer: Json;
   item: Json;
+  /** Whether eBay's stored record had fallen behind the live listing. */
+  offerStale: boolean;
+  itemStale: boolean;
 }
 
 async function readLive(offerId: string): Promise<Live> {
@@ -58,7 +63,64 @@ async function readLive(offerId: string): Promise<Live> {
     throw new Error("This eBay listing is no longer active (sold or ended), so it can't be updated.");
   }
   const item: Json = await ebayFetch(`/sell/inventory/v1/inventory_item/${encodeURIComponent(offer.sku)}`, { method: "GET" });
-  return { sku: offer.sku, listingId: String(offer.listing?.listingId ?? ""), offer, item };
+  const listingId = String(offer.listing?.listingId ?? "");
+  const now = await readLiveListing(listingId);
+  return { sku: offer.sku, listingId, ...catchUp(offer, item, now) };
+}
+
+/** eBay's stored records with every value that differs on the live listing brought up to date. */
+function catchUp(offer: Json, item: Json, now: LiveListing): Pick<Live, "offer" | "item" | "offerStale" | "itemStale"> {
+  const offerFixes: Json = {};
+  const itemFixes: Json = {};
+  const product: Json = { ...item.product };
+  let productStale = false;
+
+  if (now.price !== undefined && now.price !== Number(offer.pricingSummary?.price?.value)) {
+    offerFixes.pricingSummary = { ...offer.pricingSummary, price: { value: now.price.toFixed(2), currency: "USD" } };
+  }
+  if (now.categoryId && now.categoryId !== offer.categoryId) offerFixes.categoryId = now.categoryId;
+  if (now.description && !sameText(now.description, offer.listingDescription ?? product.description ?? "")) {
+    offerFixes.listingDescription = now.description;
+  }
+  const policies: Json = { ...offer.listingPolicies };
+  for (const key of ["fulfillmentPolicyId", "paymentPolicyId", "returnPolicyId"] as const) {
+    if (now[key] && now[key] !== policies[key]) {
+      policies[key] = now[key];
+      offerFixes.listingPolicies = policies;
+    }
+  }
+
+  if (now.title && now.title !== product.title) {
+    product.title = now.title;
+    productStale = true;
+  }
+  const names = Object.keys({ ...product.aspects, ...now.specifics });
+  if (now.specifics && names.some((name) => !sameValues(product.aspects?.[name], now.specifics![name]))) {
+    product.aspects = now.specifics;
+    productStale = true;
+  }
+  // eBay rewrites photo addresses, so only a different number of photos shows an edit.
+  if (now.imageUrls.length && now.imageUrls.length !== product.imageUrls?.length) {
+    product.imageUrls = now.imageUrls;
+    productStale = true;
+  }
+  if (productStale) itemFixes.product = product;
+  const pack: Json = { ...item.packageWeightAndSize };
+  // The live weight is in whole ounces, so a smaller difference is rounding.
+  if (now.weightLb && !(Math.abs((liveWeightLb(item) ?? 0) - now.weightLb) < 1.01 / 16)) {
+    pack.weight = { value: now.weightLb, unit: "POUND" };
+    itemFixes.packageWeightAndSize = pack;
+  }
+  if (pack.weight && !pack.packageType) {
+    pack.packageType = PACKAGE_TYPE;
+    itemFixes.packageWeightAndSize = pack;
+  }
+  return {
+    offer: { ...offer, ...offerFixes },
+    item: { ...item, ...itemFixes },
+    offerStale: Object.keys(offerFixes).length > 0,
+    itemStale: Object.keys(itemFixes).length > 0,
+  };
 }
 
 const sameText = (a: string, b: string) => a.replace(/\r\n/g, "\n").trim() === b.replace(/\r\n/g, "\n").trim();
@@ -139,16 +201,20 @@ export async function reviseListing(
   // Uploaded only once the checks pass; eBay drops uploads no listing uses.
   const imageUrls = has("photos") ? await uploadEbayImages(photos!.current) : undefined;
 
-  // The item goes first: a new category may need the new specifics in place.
+  if (!updated.length) return { listingId: live.listingId, updated };
+
+  // The item goes first: a new category may need the new specifics in place. A record that had fallen
+  // behind goes too, or eBay would apply its old values along with this update.
   const itemFields = updated.filter((f) => f !== "price" && f !== "categoryId");
-  if (itemFields.length) {
+  const sendItem = itemFields.length > 0 || live.itemStale;
+  if (sendItem) {
     const { sku: _sku, locale: _locale, groupIds: _groupIds, inventoryItemGroupKeys: _keys, ...item } = live.item;
     await ebayFetch(`/sell/inventory/v1/inventory_item/${encodeURIComponent(live.sku)}`, {
       method: "PUT",
       body: JSON.stringify({
         ...item,
         ...(has("packageWeightLb")
-          ? { packageWeightAndSize: { ...item.packageWeightAndSize, weight: { value: draft.packageWeightLb, unit: "POUND" } } }
+          ? { packageWeightAndSize: { packageType: PACKAGE_TYPE, ...item.packageWeightAndSize, weight: { value: draft.packageWeightLb, unit: "POUND" } } }
           : {}),
         product: {
           ...item.product,
@@ -161,7 +227,7 @@ export async function reviseListing(
     });
   }
 
-  if (has("price") || has("categoryId") || has("description")) {
+  if (has("price") || has("categoryId") || has("description") || live.offerStale) {
     const { offerId: _id, sku: _sku, marketplaceId: _market, format: _format, status: _status, listing: _listing, ...offer } = live.offer;
     try {
       await ebayFetch(`/sell/inventory/v1/offer/${encodeURIComponent(offerId)}`, {
@@ -176,7 +242,7 @@ export async function reviseListing(
         }),
       });
     } catch (error) {
-      if (!itemFields.length) throw error;
+      if (!sendItem) throw error;
       throw new Error(`eBay took only part of this update. Click Update eBay listing again to see what is left. ${error instanceof Error ? error.message : String(error)}`);
     }
   }

@@ -83,6 +83,9 @@ export async function ebayFetch(path: string, init: RequestInit) {
   }
 }
 
+/** Calculated shipping is refused without a package type; this one is an ordinary box or padded mailer. */
+export const PACKAGE_TYPE = "PACKAGE_THICK_ENVELOPE";
+
 export interface PostOptions {
   sku: string;
   imageUrls: string[];        // public HTTPS URLs; empty means upload photoPaths
@@ -212,7 +215,7 @@ export async function publishListing(
     body: JSON.stringify({
       availability: { shipToLocationAvailability: { quantity: opts.quantity ?? 1 } },
       condition: await ebayConditionEnum(draft.condition, opts.categoryId),
-      ...(opts.packageWeightLb ? { packageWeightAndSize: { weight: { value: opts.packageWeightLb, unit: "POUND" } } } : {}),
+      ...(opts.packageWeightLb ? { packageWeightAndSize: { packageType: PACKAGE_TYPE, weight: { value: opts.packageWeightLb, unit: "POUND" } } } : {}),
       product: {
         title: draft.title,
         description: draft.description,

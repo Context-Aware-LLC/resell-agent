@@ -101,7 +101,7 @@ function stub(offers: unknown[], allowed: number[] | null = APPAREL): void {
   const item = bodies["PUT /sell/inventory/v1/inventory_item/resale-sku-1"] as { product: { imageUrls: string[] }; packageWeightAndSize?: unknown };
   assert.deepEqual(item.product.imageUrls, ["https://i.ebayimg.com/front.jpg"]);
   // Calculated shipping (the live policy's international option) rejects publish without it: errorId 25020.
-  assert.deepEqual(item.packageWeightAndSize, { weight: { value: 2.5, unit: "POUND" } });
+  assert.deepEqual(item.packageWeightAndSize, { packageType: "PACKAGE_THICK_ENVELOPE", weight: { value: 2.5, unit: "POUND" } });
 }
 
 // A published offer for the SKU is returned as-is: no upload, no second listing.

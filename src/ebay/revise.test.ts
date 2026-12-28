@@ -24,12 +24,12 @@ const liveOffer = () => ({
   availableQuantity: 1, pricingSummary: { price: { value: "85.0", currency: "USD" } },
   listingPolicies: { paymentPolicyId: "p", returnPolicyId: "r", fulfillmentPolicyId: "f-changed-on-ebay" },
   categoryId: "45333", merchantLocationKey: "home", tax: { applyTax: false },
-  listing: { listingId: "L1", listingStatus: "ACTIVE", soldQuantity: 0 }, status: "PUBLISHED", listingDuration: "GTC",
+  listing: { listingId: "101", listingStatus: "ACTIVE", soldQuantity: 0 }, status: "PUBLISHED", listingDuration: "GTC",
 });
 const liveItem = () => ({
   sku: "sku-1", locale: "en_US", condition: "PRE_OWNED_FAIR",
   product: { title: "Old title", description: "Old text.", aspects: { Brand: ["Tod's"], "EU Shoe Size": ["36"] }, imageUrls: ["https://i.ebayimg.com/a.jpg"] },
-  packageWeightAndSize: { weight: { value: 2.5, unit: "POUND" }, shippingIrregular: false },
+  packageWeightAndSize: { packageType: "PACKAGE_THICK_ENVELOPE", weight: { value: 2.5, unit: "POUND" }, shippingIrregular: false },
   availability: { shipToLocationAvailability: { quantity: 1 } },
 });
 const same: ListingDraft = {
@@ -43,7 +43,28 @@ let item: any;
 let puts: { path: string; body: any }[] = [];
 let failOffer = false;
 let uploads = 0;
+// The listing as buyers see it: eBay's stored records unless a test edits it "on eBay".
+let onEbay: Record<string, any> = {};
+let getItemFails = false;
+const xml = (s: unknown) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+function getItem(): Response {
+  if (getItemFails) return new Response("<GetItemResponse><Ack>Failure</Ack></GetItemResponse>");
+  const pack = item.packageWeightAndSize.weight;
+  const oz = onEbay.oz ?? pack.value * (pack.unit === "POUND" ? 16 : 1);
+  const now: Record<string, any> = { title: item.product.title, description: offer.listingDescription, price: offer.pricingSummary.price.value, aspects: item.product.aspects, photos: item.product.imageUrls, policy: offer.listingPolicies.fulfillmentPolicyId, ...onEbay };
+  const specifics = Object.entries(now.aspects as Record<string, string[]>)
+    .map(([k, v]) => `<NameValueList><Name>${xml(k)}</Name>${v.map((x) => `<Value>${xml(x)}</Value>`).join("")}</NameValueList>`).join("");
+  return new Response(`<?xml version="1.0"?><GetItemResponse xmlns="urn:ebay:apis:eBLBaseComponents"><Ack>Success</Ack><Item><ItemID>${offer.listing.listingId}</ItemID>
+    <Title>${xml(now.title)}</Title><Description>${xml(now.description)}</Description><StartPrice currencyID="USD">${now.price}</StartPrice>
+    <SellingStatus><CurrentPrice currencyID="USD">${now.salePrice ?? now.price}</CurrentPrice>${now.salePrice ? `<PromotionalSaleDetails><OriginalPrice currencyID="USD">${now.price}</OriginalPrice></PromotionalSaleDetails>` : ""}</SellingStatus>
+    <PrimaryCategory><CategoryID>${offer.categoryId}</CategoryID></PrimaryCategory><ItemSpecifics>${specifics}</ItemSpecifics>
+    <PictureDetails>${now.photos.map((u: string) => `<PictureURL>${xml(u)}</PictureURL>`).join("")}</PictureDetails>
+    <ShippingPackageDetails><WeightMajor unit="lbs">${Math.floor(oz / 16)}</WeightMajor><WeightMinor unit="oz">${oz % 16}</WeightMinor></ShippingPackageDetails>
+    <SellerProfiles><SellerShippingProfile><ShippingProfileID>${now.policy}</ShippingProfileID></SellerShippingProfile></SellerProfiles></Item></GetItemResponse>`);
+}
 function reset(): void {
+  onEbay = {};
+  getItemFails = false;
   offer = liveOffer();
   item = liveItem();
   puts = [];
@@ -53,6 +74,7 @@ function reset(): void {
 globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
   const url = String(input);
   if (url.startsWith("http://127.0.0.1")) return realFetch(input, init);
+  if (url.endsWith("/ws/api.dll")) return getItem();
   if (url.endsWith("/oauth2/token")) return Response.json({ access_token: "t", expires_in: 7200 });
   if (url.includes("/get_default_category_tree_id")) return Response.json({ categoryTreeId: "0" });
   if (url.includes("/get_item_aspects_for_category")) {
@@ -75,7 +97,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => 
 // A draft that matches eBay ("85.0" is 85; "EU 36" is sent as "36") has no changes and sends nothing.
 reset();
 assert.deepEqual(await previewRevision(same, "o1"), []);
-assert.deepEqual(await reviseListing(same, "o1", ["title", "price", "itemSpecifics"]), { listingId: "L1", updated: [] });
+assert.deepEqual(await reviseListing(same, "o1", ["title", "price", "itemSpecifics"]), { listingId: "101", updated: [] });
 assert.deepEqual(puts, []);
 
 // Price alone touches only the offer, and keeps what was set on eBay. Read-only fields are not sent back.
@@ -100,7 +122,7 @@ assert.deepEqual(puts.map((p) => p.path), ["/inventory_item/sku-1", "/offer/o1"]
   const { sku: _a, locale: _b, ...kept } = liveItem();
   assert.deepEqual(puts[0].body, {
     ...kept,
-    packageWeightAndSize: { weight: { value: 3, unit: "POUND" }, shippingIrregular: false },
+    packageWeightAndSize: { packageType: "PACKAGE_THICK_ENVELOPE", weight: { value: 3, unit: "POUND" }, shippingIrregular: false },
     product: { ...kept.product, title: "New title", description: "New text.", aspects: { Brand: ["Tod's"], "EU Shoe Size": ["36"], Color: ["Pink"] } },
   });
   assert.equal(puts[1].body.listingDescription, "New text.");
@@ -112,6 +134,30 @@ reset();
 item.packageWeightAndSize.weight = { value: 40, unit: "OUNCE" };
 assert.deepEqual(await previewRevision(same, "o1"), []);
 assert.deepEqual(await previewRevision({ ...same, categoryId: undefined, packageWeightLb: undefined, itemSpecifics: undefined }, "o1"), []);
+
+// Edits made on eBay's site win over eBay's stored record, and both records go so neither puts old values back.
+reset();
+onEbay = { price: "19.0", title: "Hers & his", description: "Edited <b>there</b>.", aspects: { Brand: ["Tod's"], Season: ["Fall", "Winter"] }, oz: 48, policy: "f-new", photos: ["https://i.ebayimg.com/a.jpg", "https://i.ebayimg.com/b.jpg"] };
+const matching: ListingDraft = { ...same, price: 19, title: "Hers & his", description: "Edited <b>there</b>.", packageWeightLb: 3, itemSpecifics: { Brand: ["Tod's"], Season: ["Fall", "Winter"] } };
+assert.deepEqual(await previewRevision(matching, "o1"), [], "compares with the live listing");
+await reviseListing(matching, "o1", ["price"]);
+assert.deepEqual(puts, [], "nothing to change sends nothing");
+await reviseListing({ ...matching, itemSpecifics: { Brand: ["Tod's"] } }, "o1", ["itemSpecifics"]);
+assert.deepEqual(puts.map((p) => p.path), ["/inventory_item/sku-1", "/offer/o1"]);
+assert.deepEqual(puts[0].body.product, { ...liveItem().product, title: "Hers & his", aspects: { Brand: ["Tod's"] }, imageUrls: onEbay.photos });
+assert.equal(puts[0].body.packageWeightAndSize.weight.value, 3);
+assert.deepEqual([puts[1].body.pricingSummary.price.value, puts[1].body.listingDescription, puts[1].body.listingPolicies.fulfillmentPolicyId], ["19.00", "Edited <b>there</b>.", "f-new"]);
+
+// A temporary sale price is not the listing's price.
+reset();
+onEbay = { salePrice: "60.0" };
+assert.deepEqual(await previewRevision(same, "o1"), []);
+
+// Unable to read the live listing: refuse, rather than risk old values.
+reset();
+getItemFails = true;
+await assert.rejects(reviseListing({ ...same, price: 70 }, "o1", ["price"]), /nothing was changed/);
+assert.deepEqual(puts, []);
 
 // Stops before anything is sent: long title, a new category's missing specific, an ended listing.
 reset();
@@ -156,7 +202,7 @@ const unposted = "c0000000-0000-4000-8000-000000000002";
 for (const id of [live, unposted]) {
   mkdirSync(join(dir, id));
   const at = new Date().toISOString();
-  const publishResults = id === live ? [{ platform: "ebay", status: "published", message: "m", offerId: "o1", listingId: "L1", env: "production" }] : [];
+  const publishResults = id === live ? [{ platform: "ebay", status: "published", message: "m", offerId: "o1", listingId: "101", env: "production" }] : [];
   const photos = ["one.jpg", "two.jpg"].map((name) => ({ name, path: join(dir, id, name), mimeType: "image/jpeg" }));
   for (const photo of photos) writeFileSync(photo.path, Buffer.from([0xff, 0xd8]));
   writeFileSync(join(dir, id, "draft.json"), JSON.stringify({ draftId: id, draft: { attributes: {}, listings: [{ ...same, price: 70 }] }, photos, createdAt: at, updatedAt: at, publishResults }));
@@ -176,7 +222,7 @@ try {
   assert.deepEqual(((await res.json()) as any).updated, ["price"]);
   assert.equal(puts.length, 1);
   const saved = JSON.parse(readFileSync(join(dir, live, "draft.json"), "utf8")).publishResults[0];
-  assert.deepEqual(saved, { platform: "ebay", status: "published", message: "eBay listing L1 updated: price.", offerId: "o1", listingId: "L1", env: "production" });
+  assert.deepEqual(saved, { platform: "ebay", status: "published", message: "eBay listing 101 updated: price.", offerId: "o1", listingId: "101", env: "production" });
 
   // Photos: add one, make it the cover, drop another, send, and the set counts as sent.
   puts = [];
