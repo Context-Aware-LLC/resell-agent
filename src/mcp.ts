@@ -119,6 +119,18 @@ tool("set_tags",
   "Adds or removes Sam's own tags on items; the rest of their tags stay. They filter items in the app, and Sam also copies them into Vendoo's public tags, so add nothing private. They are a category path said in flat tags, broadest first: Men, Footwear, Boots, or Item, Electronic, Mouse. Start with one of " +
   `these where it fits (${PRESET_TAGS.join(", ")}), then narrower ones as needed, reusing any already in use.`,
   { itemIds: z.array(itemId).min(1).max(200), add: z.array(z.string()).optional(), remove: z.array(z.string()).optional() }, writes);
+tool("add_item",
+  "Adds an item Sam has listed by hand but that is not in Resell Agent, from what he says or pastes. It has no photos; he adds those in the app. Check find_item first: use mark_listed for one already here. Give only what he gave, and leave the rest out. An item with the same title is never added twice. It posts nothing.",
+  {
+    title: z.string().max(200).describe("Brand, what it is, color, size. Capitalize Every Word"), description: z.string().describe("Sam's own text"),
+    price: z.number().positive(), category: z.string().describe("What it is, like Women's Ankle Boots"),
+    brand: z.string().optional(), size: z.string().optional(), color: z.string().optional(), material: z.string().optional(),
+    condition: z.enum(["NWT", "like-new", "good", "fair"]).optional().describe("Leave out if he has not said"),
+    tags: z.array(z.string()).optional().describe("As in set_tags"),
+    marketplace: z.enum(["poshmark", "depop", "offerup", "nextdoor"]).describe("Where it is listed"),
+    postedOn: date.optional().describe("The day it was listed. Leave out if not known; a last-updated date is not it"),
+    url: z.string().url().optional().describe("The listing's link, if known"),
+  }, writes);
 tool("mark_listed",
   "Records that an item is already up on a marketplace Sam posts to by hand, when he says so or gives a list of his listings. Only when it is clearly the same thing, else ask Sam. Fills in a missing date or link on one already recorded, and never changes one. It posts nothing.",
   {

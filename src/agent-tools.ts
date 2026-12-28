@@ -5,11 +5,12 @@ import type { DraftListRow } from "./gui-drafts.js";
 import type { EbayOrderLine } from "./ebay/orders.js";
 import { findItem, type Findable } from "./find-item.js";
 import { generalListing, itemFields } from "./item-fields.js";
+import { CONDITIONS, draftFromWords } from "./new-item.js";
 import { HttpError } from "./photo-store.js";
 import { localDay, SALE_MARKETS, saleDate, type Sale, type SalesStore } from "./sales.js";
 import { isExpectedPlatformUrl } from "./browser-automation.js";
 import { isBrowserMarket, type BrowserMarket, type PlatformPublishResult } from "./publish.js";
-import { allTags } from "./tags.js";
+import { allTags, cleanTags } from "./tags.js";
 import { PLATFORM_NAMES, type DraftBundle, type Platform } from "./types.js";
 
 export interface AgentItem {
@@ -25,6 +26,8 @@ export interface AgentItem {
 }
 
 export interface AgentApp {
+  /** Saves a new item with no photos. Gives its id. */
+  addItem(draft: DraftBundle, tags: string[], listing: HandListing): Promise<string>;
   items(): AgentItem[];
   sales: SalesStore;
   photo(draftId: string, index: number): Promise<{ data: string; mimeType: string }>;
@@ -34,10 +37,28 @@ export interface AgentApp {
   importEbay(listingId: string, draftId?: string): Promise<string>;
   setTags(draftId: string, tags: string[]): Promise<string[]>;
   /** Records that an item is up on a marketplace Sam posts to by hand. */
-  markListed(draftId: string, listing: { platform: BrowserMarket; postedAt: string | null; url?: string }): Promise<void>;
+  markListed(draftId: string, listing: HandListing): Promise<void>;
+}
+
+export interface HandListing {
+  platform: BrowserMarket;
+  postedAt: string | null;
+  url?: string;
 }
 
 type Args = Record<string, unknown>;
+
+/** A listing Sam made by hand, as an agent describes it. */
+function handListing(args: Args): HandListing {
+  const platform = args.marketplace as Platform;
+  if (!Object.hasOwn(PLATFORM_NAMES, String(platform)) || !isBrowserMarket(platform)) throw new HttpError(400, "marketplace must be one Sam posts to by hand. eBay listings come in with import_ebay.");
+  const url = args.url === undefined ? undefined : text(args, "url");
+  if (url !== undefined && !isExpectedPlatformUrl(platform, url)) throw new HttpError(400, `url must be an https ${platform} link.`);
+  if (args.postedOn !== undefined && saleDate(args.postedOn, "postedOn") > localDay()) throw new HttpError(400, "postedOn can't be in the future.");
+  // Midday, so it is the same day in any nearby time zone.
+  const postedAt = args.postedOn === undefined ? null : new Date(`${args.postedOn}T12:00:00`).toISOString();
+  return { platform, postedAt, url };
+}
 
 const text = (args: Args, name: string): string => {
   const value = args[name];
@@ -146,15 +167,28 @@ export function agentTools(app: AgentApp): Record<string, (args: Args) => Promis
       }
       return { items: out, allTags: allTags(app.items().map((item) => item.row)) };
     },
+    async add_item(args) {
+      const optional = (name: string) => (args[name] === undefined ? null : text(args, name).slice(0, 200));
+      const title = text(args, "title").slice(0, 200);
+      const price = args.price;
+      if (typeof price !== "number" || !Number.isFinite(price) || price <= 0) throw new HttpError(400, "price must be more than 0.");
+      const condition = CONDITIONS.find((c) => c === args.condition) ?? null;
+      if (args.condition !== undefined && !condition) throw new HttpError(400, `condition must be one of: ${CONDITIONS.join(", ")}.`);
+      const listing = handListing(args);
+      const tags = cleanTags(args.tags ?? [], allTags(app.items().map((item) => item.row)));
+      // The same call again, or an item already here under this name, adds nothing.
+      const same = app.items().find((item) => brief(item).title.toLowerCase() === title.toLowerCase());
+      if (same) return { added: false, item: brief(same) };
+      const draft = draftFromWords({
+        title, description: text(args, "description").slice(0, 20_000), price, category: text(args, "category").slice(0, 200), condition,
+        brand: optional("brand"), size: optional("size"), color: optional("color"), material: optional("material"),
+      }, listing.platform);
+      const draftId = await app.addItem(draft, tags, listing);
+      return { added: true, item: brief(app.items().find((item) => item.draftId === draftId)!) };
+    },
     async mark_listed(args) {
       const item = itemOf(args);
-      const platform = args.marketplace as Platform;
-      if (!Object.hasOwn(PLATFORM_NAMES, String(platform)) || !isBrowserMarket(platform)) throw new HttpError(400, "marketplace must be one Sam posts to by hand. eBay listings come in with import_ebay.");
-      const url = args.url === undefined ? undefined : text(args, "url");
-      if (url !== undefined && !isExpectedPlatformUrl(platform, url)) throw new HttpError(400, `url must be an https ${platform} link.`);
-      if (args.postedOn !== undefined && saleDate(args.postedOn, "postedOn") > localDay()) throw new HttpError(400, "postedOn can't be in the future.");
-      // Midday, so it is the same day in any nearby time zone.
-      const postedAt = args.postedOn === undefined ? null : new Date(`${saleDate(args.postedOn, "postedOn")}T12:00:00`).toISOString();
+      const { platform, postedAt, url } = handListing(args);
       const prior = item.publishResults.find((r) => r.platform === platform && r.status === "published");
       const next = { platform, postedAt: prior?.postedAt ?? postedAt, url: prior?.url ?? url };
       const changed = !prior || next.postedAt !== (prior.postedAt ?? null) || next.url !== prior.url;

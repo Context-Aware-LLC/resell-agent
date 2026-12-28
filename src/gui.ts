@@ -19,7 +19,7 @@ import {
   type PlatformPublishResult,
 } from "./publish.js";
 import { ensureAgentKey, LOCAL_PORT } from "./agent-link.js";
-import { agentTools, liveOn, type AgentItem } from "./agent-tools.js";
+import { agentTools, liveOn, type AgentItem, type HandListing } from "./agent-tools.js";
 import { draftFromListing, listingPhotos } from "./ebay/import.js";
 import type { EbayActivity } from "./ebay/activity.js";
 import { readLiveListing } from "./ebay/live.js";
@@ -1359,7 +1359,20 @@ async function handleMark(req: IncomingMessage, draftId: string, res: ServerResp
   sendJson(res, 200, { publishResults: record.publishResults, changes: out.changes });
 }
 
-async function markListed(record: DraftRecord, listing: { platform: BrowserMarket; postedAt: string | null; url?: string }): Promise<void> {
+/** An item from Sam's own words, already up somewhere. Its photos come later, if at all. */
+async function addItem(draft: DraftBundle, tags: string[], listing: HandListing): Promise<string> {
+  const draftId = randomUUID();
+  const now = new Date().toISOString();
+  const record: DraftRecord = {
+    draftId, draft, photos: [], photoPaths: [], createdAt: now, updatedAt: now, tags,
+    publishResults: [{ ...listing, status: "published", message: "Marked posted by hand." }],
+  };
+  await persistDraft(record);
+  drafts.set(draftId, record);
+  return draftId;
+}
+
+async function markListed(record: DraftRecord, listing: HandListing): Promise<void> {
   if (activePublishes.has(record.draftId)) throw new HttpError(409, "That item is being published. Wait for that to finish.");
   record.publishResults = mergePublishResults(record.publishResults, [{ ...listing, status: "published", message: "Marked posted by hand." }]);
   record.updatedAt = new Date().toISOString();
@@ -1942,7 +1955,7 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
       items: () => draftListRows(drafts.values()).map((row) => agentItem(drafts.get(row.draftId)!)),
       sales, photo: agentPhoto, activity: () => readItemActivity(drafts.values()), ebayOrders: readEbayOrders, importEbay,
       setTags: (draftId, tags) => setTags(drafts.get(draftId)!, tags),
-      markListed: (draftId, listing) => markListed(drafts.get(draftId)!, listing),
+      addItem, markListed: (draftId, listing) => markListed(drafts.get(draftId)!, listing),
     }));
     const bridge = createServer((request, response) => {
       const { port } = bridge.address() as AddressInfo;

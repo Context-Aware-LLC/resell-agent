@@ -1,6 +1,6 @@
 // The real connector over stdio against a temporary app, with eBay faked; then the Sales page in installed Chrome.
 import assert from "node:assert";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -109,7 +109,7 @@ try {
     return result.content[0].type === "text" ? JSON.parse(result.content[0].text) : result.content[0];
   };
   const names = (await client.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ["ebay_activity", "ebay_missing", "ebay_orders", "find_item", "get_item", "get_photo", "import_ebay", "list_items", "list_sales", "mark_listed", "record_sale", "sales_summary", "set_tags", "undo_sale", "update_sale"]);
+  assert.deepEqual(names, ["add_item", "ebay_activity", "ebay_missing", "ebay_orders", "find_item", "get_item", "get_photo", "import_ebay", "list_items", "list_sales", "mark_listed", "record_sale", "sales_summary", "set_tags", "undo_sale", "update_sale"]);
 
   assert.equal((await run("list_items")).total, 2);
   assert.equal((await run("get_item", { itemId: tote })).listing.title, "Coach Red Leather Tote");
@@ -201,6 +201,17 @@ try {
   let chrome: string | null = null;
   try { chrome = findChrome(); } catch { console.log("SKIP mcp.test browser half: no installed Chrome."); }
   if (chrome) await inBrowser(chrome, run);
+
+  // An item from Sam's words: once only, no photos, and what he did not say is not claimed.
+  const words = { title: "TOMS Moccasin Boots", description: "Woven stripes", price: 40, category: "Women's Boots", brand: "TOMS", size: "US 8.5", tags: ["Women", "Footwear", "Boots"], marketplace: "depop" };
+  const added = await run("add_item", words);
+  assert.equal(added.added, true);
+  assert.equal((await run("add_item", words)).added, false);
+  const toms = await run("get_item", { itemId: added.item.itemId });
+  assert.deepEqual([toms.title, toms.price, toms.photoCount, toms.tags], ["TOMS Moccasin Boots", 40, 0, ["Women", "Footwear", "Boots"]]);
+  assert.deepEqual(toms.marketplaces, [{ platform: "depop", state: "published" }]);
+  assert.equal(toms.details.find((d: any) => d.name === "condition").source, "guessed");
+  assert.ok(existsSync(join(data, added.item.itemId, "draft.json")));
 
   await gui.close();
   await assert.rejects(run("list_items"), /not running/);

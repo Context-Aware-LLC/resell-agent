@@ -384,7 +384,8 @@ own start date, or the day you published or marked it posted here.
 Tags are your own labels: add them on an item's card or page, then filter and sort by them on Items and Drafts & posting. Agents can
 set them with `set_tags`. They also fill Vendoo's Labels, and its Tags, which buyers can see ("Item" is left out of those).
 
-`mark_listed` records an item you posted by hand, with its date and link when known.
+`mark_listed` records an item you posted by hand, with its date and link when known. `add_item` adds one the app never had, from its text and
+without photos.
 
 An agent can also bring in eBay listings made outside the app: `ebay_missing` lists them, and `import_ebay` saves one as an item with its
 text, price and photos, or attaches it to an item already here. Those listings can only be changed on eBay.
