@@ -9,7 +9,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 let mainWindow = null;
 /** The side panel: an item to copy and drag from, kept over the browser. @type {BrowserWindow | null} */
 let panelWindow = null;
-/** @type {{ url: string, photoPaths(draftId: string): string[], openExtension(): Promise<number>, close(): Promise<void> } | null} */
+/** @type {{ url: string, photoPaths(draftId: string): string[], openExtension(): Promise<number>, openPhone(): Promise<number>, close(): Promise<void> } | null} */
 let gui = null;
 let stopping = false;
 
@@ -153,6 +153,8 @@ async function boot() {
   gui = await startGui(0);
   // Without its port only the browser panel is missing, so the app still opens.
   await gui.openExtension().catch((error) => console.warn(`The browser panel cannot reach this app: ${error.message}`));
+  // The page says so when it cannot receive.
+  await gui.openPhone().catch(() => undefined);
   mainWindow = createWindow(gui.url);
   mainWindow.on("closed", () => {
     mainWindow = null;

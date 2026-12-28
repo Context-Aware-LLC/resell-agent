@@ -7,14 +7,40 @@ import { GUI_MAX_PHOTO_COUNT } from "./photo-store.js";
 const SCRIPT = String.raw`
 var CROP_RATIOS = { 'free': null, '1:1': [1, 1], '3:4': [3, 4] };
 var INBOX_MS = 3000;
-// picks: phone photo ids in tick order. used: the ones already in this prep, which are no longer picks (none for dropped files). prep: the server's view of the photos being prepared. addTo: the item they are for, or null for a new one; addName: its title.
-var flow = { picks: [], used: [], inbox: null, inboxAt: 0, inboxKey: '', inboxBusy: false, showEarlier: false, prep: null, selected: null, addTo: null, addName: '', busy: false, sent: 0, pending: 0, pollTimer: null, drag: null, nudge: null };
+// picks: phone photo ids in tick order. used: the ones already in this prep, which are no longer picks (none for dropped files). prep: the server's view of the photos being prepared. addTo: the item they are for, or null for a new one; addName: its title. filled: the notes text that came from the phone.
+var flow = { picks: [], used: [], filled: '', inbox: null, inboxAt: 0, inboxKey: '', inboxBusy: false, showEarlier: false, prep: null, selected: null, addTo: null, addName: '', busy: false, sent: 0, pending: 0, pollTimer: null, drag: null, nudge: null };
 var prepEls = {};
 ['pick-step', 'pick-hero', 'pick-adding', 'pick-cancel', 'inbox-grid', 'inbox-note', 'use-photos', 'hide-photos', 'show-earlier', 'prepare-step', 'prep-title', 'prep-cut', 'prep-more', 'prep-back', 'prep-todo', 'prep-model', 'prep-model-label', 'prep-note', 'prep-strip', 'crop-stage', 'crop-image', 'crop-hole', 'crop-box', 'cutout-image', 'cutout-text', 'photo-note', 'new-item-extras'].forEach(function (id) { prepEls[id] = document.getElementById(id); });
 
 function errorText(error) { return String(error && error.message ? error.message : error); }
 function togglePick(picks, id) {
   return picks.indexOf(id) >= 0 ? picks.filter(function (pick) { return pick !== id; }) : picks.concat([id]);
+}
+/** What the phone app sent, newest item first, each with its photos in the order taken. */
+function phoneItems(photos) {
+  var items = {};
+  photos.forEach(function (p) { if (p.item) (items[p.item.folder] = items[p.item.folder] || { folder: p.item.folder, title: p.item.title, photos: [] }).photos.push(p); });
+  return Object.keys(items).sort().reverse().map(function (folder) {
+    items[folder].photos.sort(function (a, b) { return a.item.order - b.item.order; });
+    return items[folder];
+  });
+}
+/** Picks an item's photos, as many as there is room for, or puts them back when they are picked already. */
+function toggleItem(picks, ids, room) {
+  var rest = ids.filter(function (id) { return picks.indexOf(id) < 0; }).slice(0, Math.max(0, room - picks.length));
+  return rest.length ? picks.concat(rest) : picks.filter(function (id) { return ids.indexOf(id) < 0; });
+}
+function itemAction(picked, count, room) {
+  if (picked === count || picked && room <= 0) return 'Put back';
+  if (room <= 0) return 'No room';
+  if (count - picked > room) return 'Take the first ' + room + ' of ' + (count - picked);
+  return picked ? 'Take the other ' + (count - picked) : 'Take all ' + count;
+}
+/** The notes with the picked items' typed text. Text Sam wrote himself is kept. */
+function fillNotes(current, filled, titles) {
+  var text = titles.join('\n');
+  if (!current || current === filled) return text;
+  return !text || current.indexOf(text) >= 0 ? current : text + '\n' + current;
 }
 function prepReady(prep) {
   return !!prep && prep.photos.every(function (p) { return p.state === 'done' || p.state === 'failed' || p.state === 'idle' && p.use !== 'cutout'; }) && prep.photos.some(function (p) { return p.use !== 'leave out'; });
@@ -51,9 +77,20 @@ function paintPicks() {
     button.setAttribute('aria-pressed', number ? 'true' : 'false');
     button.querySelector('.pick-number').textContent = number || '';
   });
+  prepEls['inbox-grid'].querySelectorAll('[data-phone-item]').forEach(function (button) {
+    var ids = itemIds(button);
+    var picked = ids.filter(function (id) { return flow.picks.indexOf(id) >= 0; }).length;
+    button.setAttribute('aria-pressed', picked === ids.length ? 'true' : 'false');
+    button.textContent = itemAction(picked, ids.length, photoRoom() - flow.picks.length);
+    button.disabled = button.textContent === 'No room';
+  });
   prepEls['use-photos'].textContent = 'Use these photos (' + flow.picks.length + ')';
   prepEls['use-photos'].disabled = flow.busy || !flow.picks.length;
   prepEls['hide-photos'].disabled = flow.busy || !flow.picks.length;
+}
+function itemIds(button) { return Array.from(button.closest('[data-item]').querySelectorAll('[data-inbox-id]'), function (photo) { return photo.dataset.inboxId; }); }
+function inboxPhotoHtml(p) {
+  return '<button type="button" class="inbox-photo" data-inbox-id="' + escapeHtml(p.id) + '" aria-pressed="false" aria-label="' + escapeHtml(p.name) + '" title="' + escapeHtml(p.name) + '"><img src="' + escapeHtml(p.url) + '" alt="" loading="lazy"><span class="pick-number"></span></button>';
 }
 function paintInbox() {
   var photos = shownInbox();
@@ -63,16 +100,19 @@ function paintInbox() {
   if (flow.inbox) {
     prepEls['inbox-note'].textContent = !flow.inbox.found ? 'The phone folder was not found: ' + flow.inbox.folder
       : photos.length ? 'Click the photos of one item. The first one is the cover.' : 'No new photos. They appear here as they arrive from your phone.';
+    if (flow.inbox.phoneError) prepEls['inbox-note'].textContent += ' ' + flow.inbox.phoneError;
   }
   var key = JSON.stringify(photos.map(function (p) { return p.id; }));
   if (key !== flow.inboxKey) {
     flow.inboxKey = key;
     var focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.inboxId : null;
-    var day = '', html = '';
-    photos.forEach(function (p) {
+    var day = '', html = phoneItems(photos).map(function (item) {
+      return '<section data-item><div class="phone-item"><h3>' + escapeHtml(item.title) + '</h3><button type="button" class="secondary small" data-phone-item></button></div><div class="inbox-day">' + item.photos.map(inboxPhotoHtml).join('') + '</div></section>';
+    }).join('');
+    photos.filter(function (p) { return !p.item; }).forEach(function (p) {
       var heading = dayHeading(p.takenAt);
       if (heading !== day) { html += (day ? '</div>' : '') + '<h3>' + escapeHtml(heading) + '</h3><div class="inbox-day">'; day = heading; }
-      html += '<button type="button" class="inbox-photo" data-inbox-id="' + escapeHtml(p.id) + '" aria-pressed="false" aria-label="' + escapeHtml(p.name) + '" title="' + escapeHtml(p.name) + '"><img src="' + escapeHtml(p.url) + '" alt="" loading="lazy"><span class="pick-number"></span></button>';
+      html += inboxPhotoHtml(p);
     });
     prepEls['inbox-grid'].innerHTML = html + (day ? '</div>' : '');
     if (focused) { var again = prepEls['inbox-grid'].querySelector('[data-inbox-id="' + focused + '"]'); if (again) again.focus(); }
@@ -96,6 +136,15 @@ async function loadInbox() {
 }
 function photoRoom() { return MAX_PHOTOS - (flow.addTo ? (state.photos || []).length : 0) - (flow.prep ? flow.prep.photos.length : 0); }
 function onPick(event) {
+  var whole = event.target.closest('[data-phone-item]');
+  if (whole && !flow.busy) {
+    var ids = itemIds(whole);
+    flow.picks = toggleItem(flow.picks, ids, photoRoom());
+    var taken = ids.filter(function (id) { return flow.picks.indexOf(id) >= 0; }).length;
+    if (taken && taken < ids.length) setStatus('An item holds at most ' + MAX_PHOTOS + ' photos, so ' + (ids.length - taken) + ' of these were left.', 'info');
+    paintPicks();
+    return;
+  }
   var button = event.target.closest('[data-inbox-id]');
   if (!button || flow.busy) return;
   var picks = togglePick(flow.picks, button.dataset.inboxId);
@@ -146,6 +195,7 @@ function dropPrep() {
   // Its phone photos are picks again.
   flow.picks = flow.used.concat(flow.picks);
   flow.used = [];
+  fillFromPhone();
   flow.prep = null; flow.selected = null; flow.drag = null; flow.nudge = null;
   flow.sent += 1;
 }
@@ -163,6 +213,7 @@ async function startPrep(init, used) {
     if (into && (!flow.prep || flow.prep.id !== into.id)) return;
     flow.prep = payload;
     flow.used = flow.used.concat(used);
+    fillFromPhone();
     flow.picks = flow.picks.filter(function (id) { return used.indexOf(id) < 0; });
     flow.selected = payload.photos[into ? Math.min(into.photos.length, payload.photos.length - 1) : 0].id;
     flow.sent += 1;
@@ -172,6 +223,14 @@ async function startPrep(init, used) {
     setStatus(payload.canCut ? 'Uncheck any photo that is ready as it is, then cut out the rest.' : 'Check the photos.', 'info');
   } catch (error) { setStatus(errorText(error), 'error'); loadInbox(); }
   finally { flow.busy = false; els.photoInput.value = ''; paintPicks(); if (flow.prep) { paintPrep(); pollPrep(); } }
+}
+/** The text typed on the phone goes in the notes, for the items whose photos are being prepared. */
+function fillFromPhone() {
+  if (flow.addTo) return;
+  var photos = flow.inbox ? flow.inbox.photos.filter(function (p) { return flow.used.indexOf(p.id) >= 0; }) : [];
+  var titles = phoneItems(photos).map(function (item) { return item.title; }).filter(function (title, i, all) { return all.indexOf(title) === i; });
+  els.noteInput.value = fillNotes(els.noteInput.value, flow.filled, titles);
+  flow.filled = titles.join('\n');
 }
 function usePicked() {
   if (flow.picks.length) startPrep({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inbox: flow.picks }) }, flow.picks);
@@ -405,6 +464,7 @@ async function buildFromPrep(event) {
     resetFlow();
     usePicks(flow);
     els.form.reset();
+    flow.filled = '';
     updatePlatformModeNote();
     if (token !== state.viewToken) { if (here) showStep('pick'); setStatus('The new item is ready; it is under Items.', 'info'); loadDrafts(); return; }
     renderDraft(payload);
@@ -536,6 +596,8 @@ export const PREP_CSS = `
     .inbox-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 0.75rem 1.5rem; margin-top: 1.4rem; }
     #prepare-step .inbox-head { margin-top: 0; }
     .inbox-grid h3 { margin: 1rem 0 0.5rem; font-size: 1.05rem; }
+    .phone-item { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin: 1rem 0 0.5rem; }
+    .phone-item h3 { margin: 0; overflow-wrap: anywhere; }
     .inbox-day { display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
     .grid > .card button.inbox-photo, .grid > .card button.prep-thumb { position: relative; padding: 0; background: var(--aubergine-2); border: 1px solid var(--line-dark); overflow: hidden; color: inherit; letter-spacing: 0; text-transform: none; }
     .inbox-photo img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }

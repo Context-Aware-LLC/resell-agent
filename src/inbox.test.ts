@@ -121,3 +121,54 @@ test("an unreadable state file uses nothing up and stays as it is until a photo 
     assert.deepEqual(JSON.parse(readFileSync(t.state, "utf8")), [photo.id]);
   } finally { t.done(); }
 });
+
+const ITEM = "2026-12-28_12-34-56_001";
+function addItem(t: ReturnType<typeof setup>, folder: string, title: string, photos: string[]): void {
+  mkdirSync(join(t.folder, folder), { recursive: true });
+  photos.forEach((name, i) => t.add(join(folder, name), name, i));
+  writeFileSync(join(t.folder, folder, "item.json"), JSON.stringify({ title, photos }));
+}
+
+test("a received item shows at once, its photos in the order sent and tied to the typed text", async () => {
+  const t = setup();
+  try {
+    addItem(t, ITEM, "Kyodan / Jacket", ["J-001.jpg", "J-002.jpg", "J-003.jpg"]);
+    const inbox = createInbox(t.folder, t.state);
+    const listed = await inbox.list();
+    assert.deepEqual(listed.map((p) => p.earlier), [false, false, false], "never swallowed by the first run");
+    assert.deepEqual([...listed].sort((a, b) => a.item!.order - b.item!.order).map((p) => [p.name, p.item]), [
+      ["J-001.jpg", { folder: ITEM, title: "Kyodan / Jacket", order: 0 }],
+      ["J-002.jpg", { folder: ITEM, title: "Kyodan / Jacket", order: 1 }],
+      ["J-003.jpg", { folder: ITEM, title: "Kyodan / Jacket", order: 2 }],
+    ]);
+    const [found] = await inbox.find([listed[0].id]);
+    assert.equal(found.path, join(t.folder, ITEM, listed[0].name));
+    await inbox.markUsed([listed[0].id]);
+    assert.equal((await inbox.list()).filter((p) => p.earlier).length, 1);
+  } finally { t.done(); }
+});
+
+test("the same photo name in two items is two photos", async () => {
+  const t = setup();
+  try {
+    addItem(t, ITEM, "Jacket", ["J-001.jpg"]);
+    addItem(t, "2026-12-28_12-34-56_002", "Jacket", ["J-001.jpg"]);
+    const ids = (await createInbox(t.folder, t.state).list()).map((p) => p.id);
+    assert.equal(new Set(ids).size, 2);
+  } finally { t.done(); }
+});
+
+test("an item still arriving, a damaged one, and a name pointing outside are left out", async () => {
+  const t = setup();
+  try {
+    mkdirSync(join(t.folder, ITEM));
+    t.add(join(ITEM, "J-001.jpg"));
+    addItem(t, "2026-12-28_12-34-56_002", "Outside", ["../outside.jpg"]);
+    mkdirSync(join(t.folder, "2026-12-28_12-34-56_003"));
+    writeFileSync(join(t.folder, "2026-12-28_12-34-56_003", "item.json"), "{ broken");
+    addItem(t, "2026-12-28_12-34-56_004", "Good", ["G-001.jpg", "G-002.jpg"]);
+    rmSync(join(t.folder, "2026-12-28_12-34-56_004", "G-001.jpg"));
+    const inbox = createInbox(t.folder, t.state);
+    assert.deepEqual(names((await inbox.list()).filter((p) => p.item)), ["G-002.jpg"]);
+  } finally { t.done(); }
+});

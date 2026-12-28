@@ -1,6 +1,7 @@
 // Listens on an ephemeral port and closes cleanly. No Electron, photos, or network APIs.
 import assert from "node:assert";
 import { mkdtempSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { readFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +10,7 @@ const dir = mkdtempSync(join(tmpdir(), "resell-agent-gui-server-"));
 process.env.GUI_DATA_DIR = dir;
 const phone = mkdtempSync(join(tmpdir(), "resell-agent-gui-phone-"));
 process.env.PHONE_PHOTOS_DIR = phone;
+process.env.RESELL_PHONE_KEY_FILE = join(dir, "phone-key");
 process.env.GUI_ALLOW_REMOTE = "";
 process.env.GUI_HOST = "";
 process.env.EBAY_ENV = "sandbox";
@@ -137,8 +139,28 @@ try {
   assert.equal((await hide("x")).status, 400);
   assert.equal((await hide([photo.id])).status, 200);
   assert.equal((await readInbox()).photos[0].earlier, true);
+
+  // What the phone app sends shows up as an item, without waiting for a second look.
+  const phonePort = await handle.openPhone(0);
+  const phoneKey = (await readFile(join(dir, "phone-key"), "utf8")).trim();
+  const sendPhone = (path: string, body: Buffer | string, more = {}) => fetch(`http://127.0.0.1:${phonePort}${path}`, {
+    method: "PUT", body: body as BodyInit, headers: { Authorization: `Bearer ${phoneKey}`, ...more },
+  });
+  const item = "2026-12-28_12-34-56_001";
+  const front = await readFile(join(phone, "shirt.jpg"));
+  assert.equal((await sendPhone(`/photo/${item}/Shirt-001.jpg`, front, { "X-Sha256": createHash("sha256").update(front).digest("hex") })).status, 200);
+  assert.equal((await readInbox()).photos.length, 1, "not before the item is complete");
+  assert.equal((await sendPhone(`/item/${item}`, JSON.stringify({ title: "Kyodan / Shirt", photos: [{ name: "Shirt-001.jpg", size: front.length }] }))).status, 200);
+  const sent = (await readInbox()).photos.find((p) => p.item)!;
+  assert.deepEqual([sent.name, sent.earlier, sent.item], ["Shirt-001.jpg", false, { folder: item, title: "Kyodan / Shirt", order: 0 }]);
+  assert.equal((await fetch(handle.url + sent.url, { headers })).status, 200);
+
+  // A listener that cannot start is said on the page, since Sam never sees the console.
+  await assert.rejects(handle.openPhone(phonePort));
+  assert.match(String((await readInbox() as { phoneError?: string }).phoneError), /cannot receive/);
+
   await rm(phone, { recursive: true, force: true });
-  assert.deepEqual(await readInbox(), { folder: phone, found: false, photos: [] });
+  assert.deepEqual({ ...await readInbox(), phoneError: undefined }, { folder: phone, found: false, photos: [], phoneError: undefined });
   console.log("gui-server.test ok");
 } finally {
   globalThis.fetch = realFetch;

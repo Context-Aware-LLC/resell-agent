@@ -251,8 +251,9 @@ and use each listing's **Copy listing** button. The GUI binds to loopback by def
 
 1. **Pick.** New photos in the phone folder (`Downloads\Mobile Devices`, where Windows Phone Link
    saves them) appear by themselves. Click the photos of one item; the order you click is the photo
-   order. **Hide** puts photos with the earlier ones. The folder is only ever read. Photos from
-   anywhere else can be dropped in.
+   order. **Hide** puts photos with the earlier ones. Loose photos in the folder are only ever read. Photos from
+   anywhere else can be dropped in. Items sent by the phone app (below) come first, each as one group: **Take all**
+   picks its photos in the order taken, and the text typed on the phone goes in the notes.
 2. **Prepare.** Nothing is cut out until you press **Cut out checked photos**. Until then (or later) **Add more
    photos** brings in others, from any folder. Uncheck a photo that is ready as it is: it goes in the listing
    untouched. Checked ones get a suggested crop and a cutout on white, 1280 × 1280. Drag the crop
@@ -261,6 +262,19 @@ and use each listing's **Copy listing** button. The GUI binds to loopback by def
    a tag lost in a cutout still counts.
 
 **Add photos** on an item uses the same two steps. Photos being prepared are not kept when the app closes.
+
+#### The phone app
+
+[Listing Capture](https://github.com/Context-Aware-LLC/listing-capture) puts a small **Next** button over the Pixel camera. It
+sorts photos by item while you shoot and sends each finished item here. While this app is open it receives them on
+`127.0.0.1:47616` (`src/phone-upload.ts`), into a folder per item in the phone folder. That listener accepts paired phones' photos
+and nothing else. Set it up once, with Tailscale on both devices:
+
+1. `tailscale serve --bg --https=8447 http://127.0.0.1:47616`. Never use `tailscale funnel` for it: that is public. The listener
+   also turns away anything that came through Funnel.
+2. Open this app once, which makes the key (`%LOCALAPPDATA%\resell-agent\phone-key`).
+3. Plug the phone in and run `scripts\pair.ps1` from the Listing Capture repo, then tap **Pair** on the phone. Deleting the key file
+   and restarting this app unpairs every phone.
 
 Cutouts come from [Listing Prep](https://github.com/Context-Aware-LLC/listing-prep), a separate GPL-3.0
 program that this app runs in the background, with ComfyUI's Python and your GPU. Without it, photos are

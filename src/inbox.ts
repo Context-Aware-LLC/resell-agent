@@ -3,8 +3,13 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, extname, join } from "node:path";
+import { isItemFolder, isPhotoName, ITEM_FILE, type ReceivedItem } from "./phone-upload.js";
 
-export interface InboxPhoto { id: string; name: string; takenAt: string; path: string; earlier: boolean }
+export interface InboxPhoto {
+  id: string; name: string; takenAt: string; path: string; earlier: boolean;
+  /** The item the phone app sent it with. A loose photo has none. */
+  item?: { folder: string; title: string; order: number };
+}
 export interface Inbox {
   /** Newest first; [] when the folder is missing. */
   list(): Promise<InboxPhoto[]>;
@@ -25,6 +30,33 @@ export function createInbox(folder: string, stateFile: string): Inbox {
   let lastSeen = new Set<string>();
   let writing: Promise<void> = Promise.resolve();
 
+  async function photoAt(path: string, name: string, key = name): Promise<Omit<InboxPhoto, "earlier"> | null> {
+    try {
+      const { size, mtimeMs } = await stat(path);
+      if (!size) return null;
+      const id = createHash("sha1").update(`${key}\n${size}\n${mtimeMs}`).digest("hex");
+      return { id, name, takenAt: new Date(mtimeMs).toISOString(), path };
+    } catch {
+      return null; // It was moved or deleted between the two reads.
+    }
+  }
+
+  /** The photos of an item the phone app finished sending; [] until its item.json is there. */
+  async function itemPhotos(item: string): Promise<Omit<InboxPhoto, "earlier">[]> {
+    let received: ReceivedItem;
+    try {
+      received = JSON.parse(await readFile(join(folder, item, ITEM_FILE), "utf8"));
+      if (typeof received.title !== "string" || !received.photos.every((name) => isPhotoName(name))) return [];
+    } catch {
+      return [];
+    }
+    const photos = await Promise.all(received.photos.map(async (name, order) => {
+      const photo = await photoAt(join(folder, item, name), name, `${item}/${name}`);
+      return photo && { ...photo, item: { folder: item, title: received.title, order } };
+    }));
+    return photos.filter((photo) => photo !== null);
+  }
+
   /** null when the folder is missing. Empty files are left out: they are copies that have not started. */
   async function scan(): Promise<Omit<InboxPhoto, "earlier">[] | null> {
     let entries;
@@ -35,19 +67,9 @@ export function createInbox(folder: string, stateFile: string): Inbox {
     }
     const photos = await Promise.all(entries
       .filter((entry) => entry.isFile() && EXTENSIONS.has(extname(entry.name).toLowerCase()))
-      .map(async ({ name }) => {
-        const path = join(folder, name);
-        try {
-          const { size, mtimeMs } = await stat(path);
-          if (!size) return null;
-          const id = createHash("sha1").update(`${name}\n${size}\n${mtimeMs}`).digest("hex");
-          return { id, name, takenAt: new Date(mtimeMs).toISOString(), path };
-        } catch {
-          return null; // It was moved or deleted between the two reads.
-        }
-      }));
-    return photos
-      .filter((photo) => photo !== null)
+      .map(({ name }) => photoAt(join(folder, name), name)));
+    const items = await Promise.all(entries.filter((entry) => entry.isDirectory() && isItemFolder(entry.name)).map((entry) => itemPhotos(entry.name)));
+    return [...photos.filter((photo) => photo !== null), ...items.flat()]
       .sort((a, b) => b.takenAt.localeCompare(a.takenAt) || b.name.localeCompare(a.name));
   }
 
@@ -64,6 +86,9 @@ export function createInbox(folder: string, stateFile: string): Inbox {
     });
     return writing;
   }
+
+  /** What a first run counts as earlier: never something the phone app sent. */
+  const loose = (photos: Omit<InboxPhoto, "earlier">[]) => photos.filter((photo) => !photo.item).map((photo) => photo.id);
 
   async function usedIds(present: string[]): Promise<Set<string>> {
     if (used) return used;
@@ -88,16 +113,17 @@ export function createInbox(folder: string, stateFile: string): Inbox {
     async list() {
       const photos = await scan();
       if (!photos) return [];
-      const ids = await usedIds(photos.map((photo) => photo.id));
+      const ids = await usedIds(loose(photos));
       const settled = lastSeen;
       lastSeen = new Set(photos.map((photo) => photo.id));
       return photos
-        .filter((photo) => ids.has(photo.id) || settled.has(photo.id))
+        // A photo from the phone app is whole as soon as it can be seen.
+        .filter((photo) => photo.item || ids.has(photo.id) || settled.has(photo.id))
         .map((photo) => ({ ...photo, earlier: ids.has(photo.id) }));
     },
     async find(wanted) {
       const photos = (await scan()) ?? [];
-      const ids = await usedIds(photos.map((photo) => photo.id));
+      const ids = await usedIds(loose(photos));
       const byId = new Map(photos.map((photo) => [photo.id, photo]));
       return wanted.map((id) => {
         const photo = byId.get(id);
@@ -106,7 +132,7 @@ export function createInbox(folder: string, stateFile: string): Inbox {
       });
     },
     async markUsed(wanted) {
-      const ids = await usedIds(((await scan()) ?? []).map((photo) => photo.id));
+      const ids = await usedIds(loose((await scan()) ?? []));
       for (const id of wanted) ids.add(id);
       await save(ids);
     },

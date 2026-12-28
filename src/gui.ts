@@ -18,7 +18,7 @@ import {
   type FillRecorder,
   type PlatformPublishResult,
 } from "./publish.js";
-import { ensureAgentKey, LOCAL_PORT } from "./agent-link.js";
+import { ensureAgentKey, LOCAL_PORT, phoneKeyPath } from "./agent-link.js";
 import { agentTools, liveOn, type AgentItem, type HandListing } from "./agent-tools.js";
 import { draftFromListing, listingPhotos } from "./ebay/import.js";
 import type { EbayActivity } from "./ebay/activity.js";
@@ -34,6 +34,7 @@ import { CRUMBS_CSS, CRUMBS_HTML } from "./crumbs-client.js";
 import { buildGuiScript, type GuiBootState } from "./gui-client.js";
 import { ACTIVITY_POLL_MS, createItemActivityReader } from "./gui-activity.js";
 import { createInbox, phoneFolder, type Inbox } from "./inbox.js";
+import { PHONE_PORT, startPhoneUpload, type PhoneUpload } from "./phone-upload.js";
 import { ITEMS_CSS, VIEW_SWITCH } from "./items-client.js";
 import { draftListRow, draftListRows, isGuiDraftId, unmappedByMarket } from "./gui-drafts.js";
 import { applyItemEdits, generalListing, itemFields, soldSearches } from "./item-fields.js";
@@ -78,6 +79,8 @@ let activeGuiServer: ReturnType<typeof createServer> | null = null;
 export const activePublishes = new Set<string>();
 /** The phone's photo folder; set when the GUI starts. */
 let inbox: Inbox;
+/** Why the phone app cannot send, for the page to say; unset while it can. */
+let phoneError: string | undefined;
 /** Photos being cropped and cut out; set when the GUI starts. */
 let preps: PrepStore;
 /** What sold, where and for how much; opened when the GUI starts. */
@@ -1615,8 +1618,8 @@ async function handleDraftPhoto(res: ServerResponse, draftId: string, indexStr: 
 async function handleInbox(res: ServerResponse): Promise<void> {
   const folder = phoneFolder();
   const found = await stat(folder).then((info) => info.isDirectory(), () => false);
-  const photos = (await inbox.list()).map(({ id, name, takenAt, earlier }) => ({ id, name, takenAt, earlier, url: `/api/inbox/photo/${id}` }));
-  sendJson(res, 200, { folder, found, photos });
+  const photos = (await inbox.list()).map(({ id, name, takenAt, earlier, item }) => ({ id, name, takenAt, earlier, item, url: `/api/inbox/photo/${id}` }));
+  sendJson(res, 200, { folder, found, photos, phoneError });
 }
 
 async function handleInboxPhoto(res: ServerResponse, id: string): Promise<void> {
@@ -1700,6 +1703,8 @@ export interface GuiHandle {
   photoPaths(draftId: string): string[];
   /** Starts answering the browser panel (the extension folder) and the agent connector (mcp.ts), and gives the port. */
   openExtension(port?: number): Promise<number>;
+  /** Starts receiving photos from the phone app, and gives the port. */
+  openPhone(port?: number): Promise<number>;
   close(): Promise<void>;
 }
 
@@ -1975,6 +1980,18 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
     extension = bridge;
     return (bridge.address() as AddressInfo).port;
   };
+  let phoneUpload: PhoneUpload | undefined;
+  phoneError = undefined;
+  const openPhone = async (wanted = PHONE_PORT): Promise<number> => {
+    try {
+      const upload = await startPhoneUpload({ folder: phoneFolder(), key: await ensureAgentKey(phoneKeyPath()), port: wanted });
+      phoneUpload = upload;
+      return upload.port;
+    } catch (error) {
+      phoneError = `This app cannot receive from the phone app: ${error instanceof Error ? error.message : error}`;
+      throw error;
+    }
+  };
   let closed = false;
   const close = async (): Promise<void> => {
     if (closed) return;
@@ -1988,6 +2005,7 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
     if (typeof server.closeAllConnections === "function") server.closeAllConnections();
     extension?.closeAllConnections();
     extension?.close();
+    await phoneUpload?.close();
     await startedPreps.close();
     await new Promise<void>((resolveClose, rejectClose) => {
       server.close((error) => {
@@ -2013,5 +2031,5 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
     : `http://${urlHost(host)}:${actualPort}`;
   console.log(`GUI listening on ${accessUrl}`);
   const photoPaths = (draftId: string) => (drafts.get(draftId)?.photos ?? []).map((photo) => resolve(photo.path));
-  return { url: accessUrl, port: actualPort, host, photoPaths, openExtension, close };
+  return { url: accessUrl, port: actualPort, host, photoPaths, openExtension, openPhone, close };
 }

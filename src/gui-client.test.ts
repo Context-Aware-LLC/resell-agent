@@ -165,6 +165,46 @@ return descriptionCount;`)() as (p: string, t: string) => string;
   assert.deepEqual([dropped.picks, dropped.inbox.photos.map((p) => p.earlier)], [["a", "b"], [false, false, false]]);
 }
 
+// What the phone app sent: one group per item, newest first, its photos in the order taken.
+{
+  const phoneItems = new Function(`${source("function phoneItems(")}\nreturn phoneItems;`)() as (photos: unknown[]) => { folder: string; title: string; photos: { id: string }[] }[];
+  const photo = (id: string, folder?: string, order?: number) => ({ id, item: folder && { folder, title: `T${folder}`, order } });
+  const groups = phoneItems([photo("loose"), photo("b2", "1_002", 1), photo("b1", "1_002", 0), photo("a1", "1_001", 0)]);
+  assert.deepEqual(groups.map((g) => [g.folder, g.title, g.photos.map((p) => p.id)]), [["1_002", "T1_002", ["b1", "b2"]], ["1_001", "T1_001", ["a1"]]]);
+}
+
+// Clicking an item takes all its photos in order, as many as fit; clicking again puts them back.
+{
+  const toggleItem = new Function(`${source("function toggleItem(")}\nreturn toggleItem;`)() as (picks: string[], ids: string[], room: number) => string[];
+  assert.deepEqual(toggleItem(["x"], ["a", "b"], 12), ["x", "a", "b"]);
+  assert.deepEqual(toggleItem(["b", "x"], ["a", "b", "c"], 12), ["b", "x", "a", "c"], "the ones already picked keep their place");
+  assert.deepEqual(toggleItem(["a", "x", "b"], ["a", "b"], 12), ["x"]);
+  assert.deepEqual(toggleItem([], ["a", "b", "c"], 2), ["a", "b"]);
+  assert.deepEqual(toggleItem(["a", "b"], ["a", "b", "c"], 2), [], "a full pick can still be put back");
+}
+
+// The button says what a click will do, also when there is no room left.
+{
+  const itemAction = new Function(`${source("function itemAction(")}\nreturn itemAction;`)() as (picked: number, count: number, room: number) => string;
+  assert.equal(itemAction(0, 4, 12), "Take all 4");
+  assert.equal(itemAction(1, 4, 11), "Take the other 3");
+  assert.equal(itemAction(4, 4, 8), "Put back");
+  assert.equal(itemAction(12, 14, 0), "Put back");
+  assert.equal(itemAction(0, 14, 12), "Take the first 12 of 14");
+  assert.equal(itemAction(0, 4, 0), "No room");
+}
+
+// The typed text goes in the notes without touching anything Sam wrote there.
+{
+  const fillNotes = new Function(`${source("function fillNotes(")}\nreturn fillNotes;`)() as (current: string, filled: string, titles: string[]) => string;
+  assert.equal(fillNotes("", "", ["Kyodan - Jacket"]), "Kyodan - Jacket");
+  assert.equal(fillNotes("Old item", "Old item", ["New item"]), "New item");
+  assert.equal(fillNotes("Old item", "Old item", []), "", "text from an item that is no longer picked goes away");
+  assert.equal(fillNotes("small stain", "", ["Kyodan - Jacket"]), "Kyodan - Jacket\nsmall stain");
+  assert.equal(fillNotes("small stain", "", []), "small stain");
+  assert.equal(fillNotes("Kyodan - Jacket\nstain", "", ["Kyodan - Jacket"]), "Kyodan - Jacket\nstain");
+}
+
 // Two looks at the phone folder are never close together: a photo still being copied must have time to change.
 {
   const inboxDue = new Function(`${lines.find((l) => l.startsWith("var INBOX_MS"))}\n${source("function inboxDue(")}\nreturn inboxDue;`)() as (last: number, now: number) => boolean;

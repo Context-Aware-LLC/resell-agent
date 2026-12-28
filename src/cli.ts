@@ -459,6 +459,7 @@ async function cmdGui() {
   const port = Number(arg("--port") ?? (process.env.GUI_PORT || 3000));
   const gui = await startGui(Number.isFinite(port) ? port : 3000);
   await gui.openExtension().catch((error) => console.warn(`The browser panel cannot reach this app: ${error.message}`));
+  await gui.openPhone().catch((error) => console.warn(`The phone app cannot send to this app: ${error.message}`));
   return undefined;
 }
 
