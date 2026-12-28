@@ -1,6 +1,7 @@
 import { TAGS_SCRIPT } from "./tags-client.js";
 import { API_PLATFORMS } from "./gui-validation.js";
 import { salesClientScript } from "./sales-client.js";
+import { ITEMS_SCRIPT } from "./items-client.js";
 import { prepClientScript } from "./prep-client.js";
 import { DESCRIPTION_LIMITS, PLATFORM_NAMES, type Platform } from "./types.js";
 
@@ -760,6 +761,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "  show(els.clearFilters, platforms.length > 0 || types.length > 0 || pickedTags.drafts.length > 0);",
     "}",
     TAGS_SCRIPT,
+    ITEMS_SCRIPT,
     "var itemRows = [];",
     "var itemActivity = new Map();",
     "var itemActivityRequest = 0;",
@@ -814,6 +816,8 @@ export function buildGuiScript(boot: GuiBootState): string {
     "      var names = otherMarkets.map(function (m) { return escapeHtml(PLATFORM_LABELS[m.platform] || m.platform); });",
     "      parts.push('<span class=\"muted\">' + names.join(' and ') + ' activity not connected</span>');",
     "    }",
+    "    // A details row has room only for what needs Sam: offers and new activity.",
+    "    if (itemsView === 'details') parts = parts.filter(function (part) { return part.indexOf('<strong>') === 0; });",
     "    el.innerHTML = parts.map(function (part) { return '<p>' + part + '</p>'; }).join('');",
     "  });",
     "  var status = update.error || (hasEbayListing ? 'Checks eBay every 5 minutes while Items is open.' : '');",
@@ -835,6 +839,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "    if (request !== itemActivityRequest) return;",
     "    delay = update.pollMs || delay;",
     "    lastItemActivity = update;",
+    "    if (takeLiveValues(itemRows, update.items || {}) && itemsView === 'details') renderItems();",
     "    paintItemActivity(update);",
     "  } catch (_) {",
     "    if (request === itemActivityRequest) paintItemActivity({ error: 'Could not check eBay activity. Use Refresh to try again.' });",
@@ -848,15 +853,17 @@ export function buildGuiScript(boot: GuiBootState): string {
     "  if (lastItemActivity) paintItemActivity(lastItemActivity);",
     "});",
     "function renderItems() {",
+    "  paintItemsView();",
     "  offerTags(knownTags(itemRows));",
     "  paintTagFilters('items', itemRows, itemRows);",
-    "  var rows = sortRows(itemRows.filter(function (row) { return hasTags(row, pickedTags.items); }), document.getElementById('items-sort').value);",
+    "  var rows = itemRows.filter(function (row) { return hasTags(row, pickedTags.items); });",
+    "  rows = itemsView === 'details' ? orderItems(rows, itemsOrder) : sortRows(rows, document.getElementById('items-sort').value);",
     "  var grid = document.getElementById('items-grid');",
     "  document.getElementById('items-count').textContent = (rows.length === itemRows.length ? '' : rows.length + ' of ') + itemRows.length + (itemRows.length === 1 ? ' item' : ' items');",
     "  itemActivityCards = [];",
     "  if (itemRows.length && !rows.length) { grid.innerHTML = '<p class=\"muted\">No items have all of those tags.</p>'; return; }",
     "  if (!rows.length) { grid.innerHTML = '<p class=\"muted\">No saved items yet. Use New listing to add your first item.</p>'; return; }",
-    "  grid.innerHTML = rows.map(function (row) {",
+    "  grid.innerHTML = itemsView === 'details' ? itemsTable(rows) : rows.map(function (row) {",
     "    var markets = Array.isArray(row.markets) ? row.markets : [];",
     "    var live = markets.filter(function (m) { return m.state === 'published'; });",
     "    var uncertain = markets.filter(function (m) { return m.state === 'unknown'; });",

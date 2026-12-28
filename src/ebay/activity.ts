@@ -16,6 +16,10 @@ export interface EbayActivity {
   watchers: number | null;
   offersEnabled: boolean | null;
   pendingOfferIds: string[] | null;
+  /** When the listing went up. */
+  postedAt: string | null;
+  /** Copies still for sale. */
+  quantity: number | null;
 }
 
 async function tradingCall(
@@ -75,16 +79,22 @@ export async function readEbayActivity(listingId: string, token: string, apiBase
   const itemField = `<ItemID>${listingId}</ItemID>`;
   const result = await tradingCall(apiBase, token, "GetItem", itemField + "<IncludeWatchCount>true</IncludeWatchCount>" +
     "<OutputSelector>Item.ItemID</OutputSelector><OutputSelector>Item.WatchCount</OutputSelector>" +
-    "<OutputSelector>Item.BestOfferDetails</OutputSelector><OutputSelector>Item.SellingStatus.ListingStatus</OutputSelector>");
+    "<OutputSelector>Item.BestOfferDetails</OutputSelector><OutputSelector>Item.SellingStatus.ListingStatus</OutputSelector>" +
+    "<OutputSelector>Item.SellingStatus.QuantitySold</OutputSelector><OutputSelector>Item.Quantity</OutputSelector>" +
+    "<OutputSelector>Item.ListingDetails.StartTime</OutputSelector>");
   const item = result.Item as Xml | undefined;
   if (item?.ItemID !== listingId) throw new Error("eBay returned an unexpected listing ID");
   const selling = item.SellingStatus as Xml | undefined;
-  if (selling?.ListingStatus !== "Active") return { watchers: null, offersEnabled: null, pendingOfferIds: null };
+  const started = (item.ListingDetails as Xml | undefined)?.StartTime;
+  const postedAt = typeof started === "string" && Number.isFinite(Date.parse(started)) ? started : null;
+  if (selling?.ListingStatus !== "Active") return { watchers: null, offersEnabled: null, pendingOfferIds: null, postedAt, quantity: null };
+  const total = count(item.Quantity);
+  const quantity = total === null ? null : Math.max(0, total - (count(selling.QuantitySold) ?? 0));
   const watchers = count(item.WatchCount);
   const details = item.BestOfferDetails as Xml | undefined;
   const enabled = details?.BestOfferEnabled;
   const offersEnabled = enabled === "true" || enabled === "1" ? true : enabled === "false" || enabled === "0" ? false : null;
   const needsOffers = offersEnabled || (count(details?.BestOfferCount) ?? 0) > 0;
   const pendingOfferIds = needsOffers ? await pendingOffers(apiBase, token, itemField).catch(() => null) : [];
-  return { watchers, offersEnabled, pendingOfferIds };
+  return { watchers, offersEnabled, pendingOfferIds, postedAt, quantity };
 }

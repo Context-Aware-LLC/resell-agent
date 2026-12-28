@@ -2,12 +2,15 @@
 export const MAX_TAGS = 20;
 export const MAX_TAG_LENGTH = 30;
 
+/** Who it is for. These alone don't say what the thing is. */
+export const TOP_TAGS = ["Men", "Women", "Kids", "Unisex", "Item"];
+
 /**
  * Always offered, broadest first: who or what it is, then the kind. Sam's scheme is a category path said in flat tags
  * (Men, Footwear, Boots); anything narrower than these he makes as he goes.
  */
 export const PRESET_TAGS = [
-  "Men", "Women", "Kids", "Unisex", "Item",
+  ...TOP_TAGS,
   "Top", "Bottom", "Dress", "Outerwear", "Footwear", "Bag", "Accessory",
   "Electronic", "Home", "Health & Beauty", "Office", "Tool", "Toy", "Outdoor", "Music", "Photography", "Collectible",
 ];

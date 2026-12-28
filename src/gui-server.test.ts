@@ -1,7 +1,7 @@
 // Listens on an ephemeral port and closes cleanly. No Electron, photos, or network APIs.
 import assert from "node:assert";
 import { mkdtempSync } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { readFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -42,8 +42,8 @@ globalThis.fetch = async (input, options) => {
   if (call === "GetItem") {
     assert.match(String(options?.body), /<IncludeWatchCount>true<\/IncludeWatchCount>/);
     return new Response(`<GetItemResponse xmlns="urn:ebay:apis:eBLBaseComponents"><Ack>Success</Ack>
-      <Item><ItemID>12345</ItemID><WatchCount>2</WatchCount><BestOfferDetails><BestOfferEnabled>true</BestOfferEnabled></BestOfferDetails>
-      <SellingStatus><ListingStatus>Active</ListingStatus></SellingStatus></Item></GetItemResponse>`);
+      <Item><ItemID>12345</ItemID><WatchCount>2</WatchCount><Quantity>5</Quantity><ListingDetails><StartTime>2026-11-27T18:00:00.000Z</StartTime></ListingDetails><BestOfferDetails><BestOfferEnabled>true</BestOfferEnabled></BestOfferDetails>
+      <SellingStatus><ListingStatus>Active</ListingStatus><QuantitySold>2</QuantitySold></SellingStatus></Item></GetItemResponse>`);
   }
   assert.equal(call, "GetBestOffers");
   return new Response(`<GetBestOffersResponse><Ack>Success</Ack><BestOfferArray>
@@ -107,7 +107,12 @@ try {
     headers: { Cookie: cookie.split(";")[0] },
   }).then((res) => res.json())));
   assert.deepEqual(first, second);
-  assert.deepEqual(first.items[shoeId].data, { watchers: 2, offersEnabled: true, pendingOfferIds: ["123"] });
+  assert.deepEqual(first.items[shoeId].data, { watchers: 2, offersEnabled: true, pendingOfferIds: ["123"], postedAt: "2026-11-27T18:00:00.000Z", quantity: 3 });
+  // eBay's posting date is kept, so it shows without asking eBay again.
+  const listed = await (await fetch(`${handle.url}/api/drafts`, { headers: { Cookie: cookie.split(";")[0] } })).json() as { drafts: { draftId: string; quantity: number; markets: { postedAt?: string }[] }[] };
+  assert.equal(listed.drafts[0].quantity, 1);
+  assert.equal(listed.drafts[0].markets[0].postedAt, "2026-11-27T18:00:00.000Z");
+  assert.equal(JSON.parse(await readFile(join(dir, shoeId, "draft.json"), "utf8")).publishResults[0].postedAt, "2026-11-27T18:00:00.000Z");
   assert.deepEqual(ebayCalls, ["GetItem", "GetBestOffers"]);
 
   // The phone inbox: photos without their paths, small previews, and hiding.

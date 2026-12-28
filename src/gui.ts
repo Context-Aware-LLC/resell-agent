@@ -21,6 +21,7 @@ import {
 import { ensureAgentKey, LOCAL_PORT } from "./agent-link.js";
 import { agentTools, liveOn, type AgentItem } from "./agent-tools.js";
 import { draftFromListing, listingPhotos } from "./ebay/import.js";
+import type { EbayActivity } from "./ebay/activity.js";
 import { readLiveListing } from "./ebay/live.js";
 import { readEbayOrders } from "./ebay/orders.js";
 import { cfg } from "./config.js";
@@ -32,6 +33,7 @@ import { lazyDepopSession } from "./depop-fill.js";
 import { buildGuiScript, type GuiBootState } from "./gui-client.js";
 import { ACTIVITY_POLL_MS, createItemActivityReader } from "./gui-activity.js";
 import { createInbox, phoneFolder, type Inbox } from "./inbox.js";
+import { ITEMS_CSS, VIEW_SWITCH } from "./items-client.js";
 import { draftListRow, draftListRows, isGuiDraftId, unmappedByMarket } from "./gui-drafts.js";
 import { applyItemEdits, generalListing, itemFields, soldSearches } from "./item-fields.js";
 import { estimatedItemDimensions, ITEM_TYPES, ITEM_TYPE_LABELS } from "./item-type.js";
@@ -441,7 +443,7 @@ function renderPage(boot: GuiBootState): string {
     .copy-mode-note { border-color: var(--blue); }
     #publish-panel[hidden] { display: none; }
     .grid.solo { grid-template-columns: 1fr; }
-${PREP_CSS}${TAGS_CSS}
+${PREP_CSS}${TAGS_CSS}${ITEMS_CSS}
     .new-item-extras { display: grid; gap: 0.95rem; }
     @media (max-width: 960px) { .grid { grid-template-columns: 1fr; }.two-col { grid-template-columns: 1fr; } }
   </style>
@@ -553,8 +555,8 @@ ${PREP_CSS}${TAGS_CSS}
         <span id="items-activity-status" class="muted" role="status"></span>
         <button id="clear-item-alerts" class="secondary small" type="button" hidden>Clear alerts</button>
       </div>
-      <div class="items-tools"><div id="items-tags" class="tag-filters" role="group" aria-label="Filter by tag"></div>${sortSelect("items-sort")}</div>
-      <div id="items-grid" class="items-grid" aria-live="polite"></div>
+      <div class="items-tools"><div id="items-tags" class="tag-filters" role="group" aria-label="Filter by tag"></div>${sortSelect("items-sort")}${VIEW_SWITCH}</div>
+      <div id="items-grid" class="items-grid is-details" aria-live="polite"></div>
     </section>
     <div class="wrap item-page" data-view="item" hidden>
       <div class="drafts-head">
@@ -674,7 +676,7 @@ ${PREP_CSS}${TAGS_CSS}
 </html>`;
 }
 
-const PAGE_CSP = "default-src 'self'; img-src 'self' blob:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'";
+const PAGE_CSP = "default-src 'self'; img-src 'self' blob: data:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'";
 
 function securityHeaders(): Record<string, string> {
   return {
@@ -1357,6 +1359,18 @@ async function handleMark(req: IncomingMessage, draftId: string, res: ServerResp
   sendJson(res, 200, { publishResults: record.publishResults, changes: out.changes });
 }
 
+/** Keeps the date eBay gives for a listing whose posting the app did not record. */
+async function savePostedDates(items: Record<string, { listingKey: string; data: EbayActivity | null }>): Promise<void> {
+  for (const [draftId, { listingKey, data }] of Object.entries(items)) {
+    const record = drafts.get(draftId);
+    const listing = record?.publishResults.find((r) => r.platform === "ebay" && r.status === "published");
+    if (!record || !listing || listing.postedAt || !data?.postedAt || !listingKey.endsWith(`:${listing.listingId}`)) continue;
+    const { postedAt } = data;
+    record.publishResults = record.publishResults.map((r) => (r === listing ? { ...r, postedAt } : r));
+    await persistDraft(record).catch((error) => console.warn(`Could not save a posted date: ${error}`));
+  }
+}
+
 /** The Drafts list: every draft in the in-memory store (the same records open/publish/mark use), newest first. */
 function handleListDrafts(res: ServerResponse): void {
   sendJson(res, 200, { drafts: draftListRows(drafts.values()).map((row) => ({ ...row, sale: sales.forItem(row.draftId) })) });
@@ -1734,7 +1748,12 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
   preps = createPrepStore(prepDir, prepWorkers.create());
   const startedPreps = preps;
   const boot = bootState();
-  const readItemActivity = createItemActivityReader();
+  const readActivity = createItemActivityReader();
+  const readItemActivity = async (records: Iterable<DraftRecord>) => {
+    const snapshot = await readActivity(records);
+    await savePostedDates(snapshot.items);
+    return snapshot;
+  };
   let actualPort = listenPort;
   let cleanupTimer: NodeJS.Timeout | undefined;
   const server = createServer(async (req, res) => {

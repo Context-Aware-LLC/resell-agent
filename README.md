@@ -377,6 +377,10 @@ claude mcp add --scope user resell-agent -- node <this folder>/dist/mcp.js
 codex mcp add resell-agent -- node <this folder>/dist/mcp.js
 ```
 
+**Items** opens as a table: Item (brand and narrowest tag), Price, Markets (each icon opens the post), Posted and Qty. Click a name to
+open the item, or a heading to sort. **Cards** switches to photos, tags and eBay activity. Posted is the earliest date known: eBay's
+own start date, or the day you published or marked it posted here.
+
 Tags are your own labels: add them on an item's card or page, then filter and sort by them on Items and Drafts & posting. Agents can
 set them with `set_tags`. They also fill Vendoo's Labels, and its Tags, which buyers can see ("Item" is left out of those).
 

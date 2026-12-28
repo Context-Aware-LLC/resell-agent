@@ -20,6 +20,7 @@ export interface StoredGuiDraft {
   updatedAt: string;
   publishResults: PlatformPublishResult[];
   tags?: string[];
+  ebay?: { quantity?: number };
 }
 
 export type MarketState = "published" | "unknown" | "error" | "not_posted" | "held" | "none";
@@ -27,13 +28,16 @@ export type MarketState = "published" | "unknown" | "error" | "not_posted" | "he
 export interface DraftListRow {
   draftId: string;
   title: string;
+  brand: string | null;
   price: number | null;
+  /** Copies Sam set for eBay, or one. */
+  quantity: number;
   createdAt: string;
   updatedAt: string;
   thumbnailUrl: string | null;
   itemType: ItemType;
   tags: string[];
-  markets: { platform: Platform; state: MarketState; url?: string }[];
+  markets: { platform: Platform; state: MarketState; url?: string; postedAt?: string }[];
 }
 
 function marketState(result: PlatformPublishResult | undefined): MarketState {
@@ -72,14 +76,17 @@ export function draftListRow(record: StoredGuiDraft): DraftListRow {
     const result = results.find((r) => r.platform === platform);
     const state = marketState(result);
     const url = state === "published" && result ? publishedUrl(result) : undefined;
-    return url ? { platform, state, url } : { platform, state };
+    const postedAt = state === "published" ? result?.postedAt : undefined;
+    return { platform, state, ...(url && { url }), ...(postedAt && { postedAt }) };
   });
   const price = lead && Number.isFinite(lead.price) ? lead.price : (Number.isFinite(record.draft?.price?.suggested) ? record.draft.price.suggested : null);
   return {
     draftId: record.draftId,
     // A Depop-only draft has no title (Depop has none): another market's, then the product name.
     title: lead?.title || listings.find((l) => l.title)?.title || record.draft?.attributes?.productName || "Untitled draft",
+    brand: record.draft?.attributes?.brand || null,
     price,
+    quantity: record.ebay?.quantity ?? 1,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     thumbnailUrl: record.photos.length ? `/api/draft/${record.draftId}/photo/0` : null,

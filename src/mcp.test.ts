@@ -211,6 +211,20 @@ async function inBrowser(executablePath: string, run: (name: string, args?: Reco
     await page.route(/fonts\.(googleapis|gstatic)\.com/, (route: { abort(): Promise<void> }) => route.abort());
     await page.goto(gui.url);
     await page.click("#nav-items");
+
+    // Items opens as a details table: headings sort it, and an item's name opens its page.
+    await page.waitForSelector(".items-table");
+    assert.deepEqual(await page.locator(".items-table th").allInnerTexts().then((all: string[]) => all.map((text) => text.replace(/[^a-z]/gi, "").toLowerCase())), ["item", "price", "markets", "posted", "qty"]);
+    const prices = async () => (await page.locator(".items-table tbody td:nth-child(2)").allInnerTexts()).map((text: string) => Number(text.replace("$", "")));
+    await page.click("[data-items-sort=price]");
+    assert.deepEqual(await prices(), (await prices()).sort((a: number, b: number) => b - a));
+    await page.click("[data-items-sort=price]");
+    assert.deepEqual(await prices(), (await prices()).sort((a: number, b: number) => a - b));
+    assert.equal(await page.isVisible("#items-sort"), false);
+    await page.click(`.items-table [data-item-open="${belt}"]`);
+    await page.waitForSelector("#item-title");
+    await page.click("#nav-items");
+    await page.click("[data-items-view=cards]");
     await page.waitForSelector("text=Sold: eBay");
 
     // Tags filter and sort the page: picking two needs both, and a new one can be typed on a card.
