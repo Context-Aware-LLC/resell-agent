@@ -1,6 +1,6 @@
 # Phone capture: listing photos sorted and sent while Sam shoots
 
-2026-12-28. Status: design, waiting for Sam's approval. The floating button was tested on his Pixel 5a.
+2026-12-28. Status: built. The phone app is `Documents\projects\listing-capture` (`Context-Aware-LLC/listing-capture`, private).
 
 ## Why
 
@@ -31,24 +31,26 @@ The date is added to Sam's format because times repeat.
 - Native Android (Kotlin), its own repo, installed directly, not on Play.
 - Only photos in `DCIM/Camera` taken between Start and Finished are used. Originals are never changed or deleted.
 - A photo belongs to the item that was open **when it was taken**. Portrait shots took about 7 seconds to save, so sending
-  waits for late ones and a late photo still goes to its own item.
+  waits 20 seconds for late ones, and one that comes later still, up to an hour, goes to its own item, numbered last.
+- The prompt for the next item covers the camera, so no photo can be taken while there is no item for it.
 - `X.PORTRAIT.jpg` is preferred over `X.PORTRAIT.ORIGINAL.jpg`; the original is used when it is the only one.
 - Characters Windows does not allow in file names are replaced; the typed text travels unchanged beside the photos.
 - Copies wait in a queue on the phone until the PC confirms each file (size and SHA-256). It retries by itself and
   survives a restart. The app shows what is waiting.
-- Settings: destination. First one is the PC. Google Drive can come later; it needs its own sign-in.
+- It tries again every 15 minutes, when the app is opened, and with **Send now**.
+- Destination: the PC. Google Drive can come later; it needs its own sign-in.
 
 ## PC side (this repo)
 
 - A separate small listener that only accepts photo uploads. It never exposes the rest of the app.
-- Reached through Tailscale on its own port, tailnet only. **Trap:** this PC already has a public Funnel on the default
+- Reached through Tailscale on its own port (8447, to 47616 on this PC), tailnet only. Requests that came through Funnel are refused. **Trap:** this PC already has a public Funnel on the default
   port; the listener must never be put behind it.
 - The phone is paired once with a key. Uploads are limited in size and type, names are made safe, and a file appears in
   the folder only once complete.
 - Uploads work while Resell Agent is open; otherwise they wait on the phone.
-- Item folders go in the existing phone folder. `src/inbox.ts` reads only loose files today and has to learn folders.
-- **New listing** shows each received item as one group: click it to take all its photos in order, with the typed text
-  already in the notes. Loose photos and Phone Link keep working.
+- Item folders go in the existing phone folder. An item shows once its `item.json` is there, which is after its last photo.
+- **New listing** shows each received item as one group: **Take all** picks its photos in order, and the typed text goes in
+  the notes. Loose photos and Phone Link keep working.
 
 ## Not in this version
 
@@ -57,4 +59,5 @@ Creating listings automatically, Google Drive, Play Store, iPhone.
 ## Tested 2026-12-28
 
 Floating bar over the Pixel camera: 5 of 5 photos under the right item, Photo and Portrait, no crash.
-Not tested: sending, long sessions, Next pressed before a Portrait shot has saved.
+That was the throwaway test app. The real one: its queue and rules by unit tests, and the PC side with real uploads over Tailscale.
+Not tested on the phone yet: pairing, the bar and prompt, sending, long sessions, Next pressed before a Portrait shot has saved.
