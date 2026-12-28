@@ -30,6 +30,7 @@ import { applyMark, CliError, settleFill, type MarkAction } from "./draft-file.j
 import { appDataRoot, expectedHost, isExpectedPlatformUrl } from "./browser-automation.js";
 import { prefillStock, RESELL_DIR, type PrefillStock } from "./batch.js";
 import { lazyDepopSession } from "./depop-fill.js";
+import { CRUMBS_CSS, CRUMBS_HTML } from "./crumbs-client.js";
 import { buildGuiScript, type GuiBootState } from "./gui-client.js";
 import { ACTIVITY_POLL_MS, createItemActivityReader } from "./gui-activity.js";
 import { createInbox, phoneFolder, type Inbox } from "./inbox.js";
@@ -443,7 +444,7 @@ function renderPage(boot: GuiBootState): string {
     .copy-mode-note { border-color: var(--blue); }
     #publish-panel[hidden] { display: none; }
     .grid.solo { grid-template-columns: 1fr; }
-${PREP_CSS}${TAGS_CSS}${ITEMS_CSS}
+${PREP_CSS}${TAGS_CSS}${ITEMS_CSS}${CRUMBS_CSS}
     .new-item-extras { display: grid; gap: 0.95rem; }
     @media (max-width: 960px) { .grid { grid-template-columns: 1fr; }.two-col { grid-template-columns: 1fr; } }
   </style>
@@ -462,7 +463,7 @@ ${PREP_CSS}${TAGS_CSS}${ITEMS_CSS}
         <button id="nav-sales" type="button" data-nav="sales">Sales</button>
       </nav>
     </div>
-    <div class="wrap"><div id="global-status" data-kind="info" role="status">Choose photos to begin.</div></div>
+    <div class="wrap">${CRUMBS_HTML}<div id="global-status" data-kind="info" role="status">Choose photos to begin.</div></div>
   </header>
   <main>
     <div class="wrap grid solo" data-view="listing">

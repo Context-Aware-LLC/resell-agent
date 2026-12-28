@@ -49,7 +49,7 @@ for (const state of ["unknown", "filling"]) {
   });
   const navs = [navButton("listing"), navButton("drafts")];
   const fakeDocument = { querySelectorAll: (sel: string) => (sel === "[data-view]" ? sections : sel === "[data-nav]" ? navs : []) };
-  const setView = new Function("document", `${source("function setView(")}\nreturn setView;`)(fakeDocument) as (view: string) => void;
+  const setView = new Function("document", "paintCrumbs", `${source("function setView(")}\nreturn setView;`)(fakeDocument, () => {}) as (view: string) => void;
   setView("drafts");
   assert.deepEqual(sections.map((s) => s.hidden), [true, true, false]);
   assert.equal(attrs["drafts:aria-current"], "page");

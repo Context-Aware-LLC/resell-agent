@@ -2,6 +2,7 @@ import { TAGS_SCRIPT } from "./tags-client.js";
 import { API_PLATFORMS } from "./gui-validation.js";
 import { salesClientScript } from "./sales-client.js";
 import { ITEMS_SCRIPT } from "./items-client.js";
+import { crumbsClientScript } from "./crumbs-client.js";
 import { prepClientScript } from "./prep-client.js";
 import { DESCRIPTION_LIMITS, PLATFORM_NAMES, type Platform } from "./types.js";
 
@@ -104,6 +105,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "  document.querySelectorAll('[data-view]').forEach(function (el) { el.hidden = el.dataset.view !== view; });",
     "  var nav = view === 'item' ? 'items' : view;",
     "  document.querySelectorAll('[data-nav]').forEach(function (btn) { if (btn.dataset.nav === nav) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current'); });",
+    "  paintCrumbs();",
     "}",
     "function viewShown(view) { return !document.querySelector('[data-view=\"' + view + '\"]').hidden; }",
     "function getStoredDraftId() { try { return localStorage.getItem('resell-agent.gui.draftId'); } catch (_) { return null; } }",
@@ -474,6 +476,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "  state.generalSaved = data.general || { title: '', description: '' };",
     "  var title = state.generalSaved.title || (state.draft.attributes || {}).productName || 'Untitled item';",
     "  els.itemTitle.textContent = title;",
+    "  paintCrumbs();",
     "  els.draftMeta.textContent = title;",
     "  els.soldSearches.innerHTML = (data.soldSearches || []).map(function (s) { return '<a class=\"button-link\" href=\"' + escapeHtml(safeHttpUrl(s.url)) + '\" target=\"_blank\" rel=\"noreferrer\">' + escapeHtml(s.label) + '</a>'; }).join('');",
     "}",
@@ -897,7 +900,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "function repaintItems() { renderItems(); if (lastItemActivity) paintItemActivity(lastItemActivity); else refreshItemActivity(); }",
     "onTagPick('items', repaintItems);",
     "document.getElementById('items-sort').addEventListener('change', repaintItems);",
-    "document.getElementById('items-grid').addEventListener('click', function (event) { var button = event.target.closest('[data-item-open]'); if (button) openDraft(button.dataset.itemOpen, 'item'); });",
+    "document.getElementById('items-grid').addEventListener('click', function (event) { var button = event.target.closest('[data-item-open]'); if (button) { itemsScroll = window.scrollY; openDraft(button.dataset.itemOpen, 'item'); } });",
     "function renderDraftsList(rows) {",
     "  state.draftRows = rows;",
     "  offerTags(knownTags(rows));",
@@ -958,6 +961,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "  els.listingCards.innerHTML = '';",
     "  resetCardStatuses();",
     "  show(els.publishPanel, false);",
+    "  paintCrumbs();",
     "  els.itemFields.innerHTML = '';",
     "  els.itemGeneral.innerHTML = '';",
     "  state.cardsDirty = false;",
@@ -1101,6 +1105,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "updatePlatformModeNote();",
     "show(els.publishPanel, false);",
     prepClientScript(),
+    crumbsClientScript(),
     salesClientScript(),
     "showStep('pick');",
     "recoverDraft().finally(loadDrafts);",

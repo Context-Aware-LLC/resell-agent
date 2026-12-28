@@ -290,6 +290,46 @@ async function inBrowser(executablePath: string, run: (name: string, args?: Reco
     await page.click("#nav-items");
     await page.waitForSelector("text=Sold: eBay");
 
+    // The trail goes back up one page at a time, and Items returns to the same place in the list.
+    const trail = () => page.locator("#crumbs li").allInnerTexts();
+    const up = (name: string) => page.click(`#crumbs button:has-text("${name}")`);
+    assert.equal(await page.isVisible("#crumbs"), false, "a top page has none");
+    await page.setViewportSize({ width: 1280, height: 420 });
+    await page.locator(`[data-item-open="${belt}"]`).scrollIntoViewIfNeeded();
+    await page.evaluate(() => (globalThis as any).scrollTo(0, 120));
+    const place = await page.evaluate(() => (globalThis as any).scrollY);
+    assert.ok(place > 0);
+    await page.evaluate((id: string) => (globalThis as any).document.querySelector(`[data-item-open="${id}"]`).click(), belt);
+    await page.waitForSelector("#item-title");
+    const name = await page.innerText("#item-title");
+    assert.deepEqual(await trail(), ["Items", name]);
+    await page.fill("#item-general [data-general=title]", `${name} Edited`);
+    await up("Items");
+    await page.waitForFunction((y: number) => (globalThis as any).scrollY === y, place);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.click(`[data-item-open="${belt}"]`);
+    await page.click("#go-posting");
+    await page.waitForSelector("#publish-panel");
+    assert.deepEqual(await trail(), ["Items", `${name} Edited`, "Post"]);
+    await up(name);
+    await page.waitForSelector("#item-title");
+    await page.click("#add-photos");
+    await page.waitForSelector("#pick-adding");
+    assert.deepEqual(await trail(), ["Items", `${name} Edited`, "Add photos"]);
+    const loose = join(root, "loose.png");
+    await sharp({ create: { width: 300, height: 400, channels: 3, background: "blue" } }).png().toFile(loose);
+    await page.setInputFiles("#photos", loose);
+    await page.waitForSelector("#prepare-step");
+    assert.deepEqual(await trail(), ["Items", `${name} Edited`, "Add photos", "Prepare"]);
+    if (process.env.CRUMBS_SHOT) await page.screenshot({ path: process.env.CRUMBS_SHOT });
+    await up("Add photos");
+    await page.waitForSelector("#pick-cancel:has-text('Back to your photos (1)')");
+    await up(name);
+    await page.waitForSelector("#item-title");
+    await page.fill("#item-general [data-general=title]", name);
+    await up("Items");
+    await page.waitForSelector(`[data-item-open="${belt}"]`);
+
     // Sam marks the other item sold by hand, then undoes it and does it again.
     await page.click(`[data-item-open="${belt}"]`);
     const mark = async () => {
