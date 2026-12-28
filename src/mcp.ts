@@ -138,6 +138,9 @@ tool("mark_listed",
     postedOn: date.optional().describe("The day it was listed. Leave out if not known; a last-updated date is not it"),
     url: z.string().url().optional().describe("The listing's link, if known"),
   }, writes);
+tool("add_photos",
+  "Adds photos from files on Sam's computer to an item that has none, the cover first. An item that already has photos is left alone. It posts nothing.",
+  { itemId, paths: z.array(z.string()).min(1).max(12).describe("Full paths to image files") }, writes);
 tool("ebay_activity", "Watchers and open offers on the live eBay listings.", {}, { ...reads, openWorldHint: true });
 tool("ebay_orders",
   "Sam's recent eBay orders, straight from eBay, each matched to its item and to the sale already recorded for it. Skip any with notASale set.",

@@ -1474,6 +1474,29 @@ function assertPhotosEditable(draftId: string): void {
   if (activePublishes.has(draftId)) throw new HttpError(409, "This draft is being published or updated. Change its photos once that finishes.");
 }
 
+/** Adds `count` photos, which `store` writes, to the end of a stored draft. */
+async function appendPhotos(record: DraftRecord, count: number, store: (dir: string, firstIndex: number) => Promise<UploadedPhoto[]>): Promise<void> {
+  const check = () => {
+    assertPhotosEditable(record.draftId);
+    if (record.photos.length + count > GUI_MAX_PHOTO_COUNT) {
+      throw new HttpError(413, `A draft holds at most ${GUI_MAX_PHOTO_COUNT} photos; this one has ${record.photos.length}. Remove some first.`);
+    }
+  };
+  check();
+  const added = await store(await ensureDraftDir(record.draftId), record.photos.length);
+  try {
+    let total = 0;
+    for (const photo of [...record.photos, ...added]) total += (await stat(photo.path)).size;
+    if (total > GUI_MAX_TOTAL_PHOTO_BYTES) throw new HttpError(413, "The draft's photos exceed the total size limit.");
+    // Saving takes a moment; check again against whatever happened meanwhile.
+    check();
+  } catch (error) {
+    for (const photo of added) await rm(photo.path, { force: true });
+    throw error;
+  }
+  await setPhotos(record, [...record.photos, ...added]);
+}
+
 /** Adds photos to the end of a stored draft. */
 async function handleAddPhotos(req: IncomingMessage, draftId: string, res: ServerResponse): Promise<void> {
   const record = await draftIdToRecord(draftId);
@@ -1482,37 +1505,16 @@ async function handleAddPhotos(req: IncomingMessage, draftId: string, res: Serve
     return;
   }
   const form = await parseFormData(req);
-  const add = async (count: number, store: (dir: string, firstIndex: number) => Promise<UploadedPhoto[]>): Promise<void> => {
-    const check = () => {
-      assertPhotosEditable(draftId);
-      if (record.photos.length + count > GUI_MAX_PHOTO_COUNT) {
-        throw new HttpError(413, `A draft holds at most ${GUI_MAX_PHOTO_COUNT} photos; this one has ${record.photos.length}. Remove some first.`);
-      }
-    };
-    check();
-    const added = await store(await ensureDraftDir(draftId), record.photos.length);
-    try {
-      let total = 0;
-      for (const photo of [...record.photos, ...added]) total += (await stat(photo.path)).size;
-      if (total > GUI_MAX_TOTAL_PHOTO_BYTES) throw new HttpError(413, "The draft's photos exceed the total size limit.");
-      // Saving takes a moment; check again against whatever happened meanwhile.
-      check();
-    } catch (error) {
-      for (const photo of added) await rm(photo.path, { force: true });
-      throw error;
-    }
-    await setPhotos(record, [...record.photos, ...added]);
-  };
   const prepId = form.get("prep");
   if (typeof prepId === "string") {
     await preps.handOver(prepId, async (prep) => {
       record.cropRatio = prep.ratio;
-      await add(prep.listedCount, prep.store);
+      await appendPhotos(record, prep.listedCount, prep.store);
       await markInboxUsed(prep.inboxIds);
     });
   } else {
     const inputs = await uploadedPhotos(form, "Choose at least one photo to add.");
-    await add(inputs.length, (dir, firstIndex) => storePhotos(inputs, dir, firstIndex));
+    await appendPhotos(record, inputs.length, (dir, firstIndex) => storePhotos(inputs, dir, firstIndex));
   }
   sendJson(res, 200, serializedRecord(record));
 }
@@ -1956,6 +1958,7 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
       sales, photo: agentPhoto, activity: () => readItemActivity(drafts.values()), ebayOrders: readEbayOrders, importEbay,
       setTags: (draftId, tags) => setTags(drafts.get(draftId)!, tags),
       addItem, markListed: (draftId, listing) => markListed(drafts.get(draftId)!, listing),
+      addPhotos: (draftId, inputs) => appendPhotos(drafts.get(draftId)!, inputs.length, (dir, firstIndex) => storePhotos(inputs, dir, firstIndex)),
     }));
     const bridge = createServer((request, response) => {
       const { port } = bridge.address() as AddressInfo;

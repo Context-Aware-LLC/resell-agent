@@ -109,7 +109,7 @@ try {
     return result.content[0].type === "text" ? JSON.parse(result.content[0].text) : result.content[0];
   };
   const names = (await client.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ["add_item", "ebay_activity", "ebay_missing", "ebay_orders", "find_item", "get_item", "get_photo", "import_ebay", "list_items", "list_sales", "mark_listed", "record_sale", "sales_summary", "set_tags", "undo_sale", "update_sale"]);
+  assert.deepEqual(names, ["add_item", "add_photos", "ebay_activity", "ebay_missing", "ebay_orders", "find_item", "get_item", "get_photo", "import_ebay", "list_items", "list_sales", "mark_listed", "record_sale", "sales_summary", "set_tags", "undo_sale", "update_sale"]);
 
   assert.equal((await run("list_items")).total, 2);
   assert.equal((await run("get_item", { itemId: tote })).listing.title, "Coach Red Leather Tote");
@@ -212,6 +212,17 @@ try {
   assert.deepEqual(toms.marketplaces, [{ platform: "depop", state: "published" }]);
   assert.equal(toms.details.find((d: any) => d.name === "condition").source, "guessed");
   assert.ok(existsSync(join(data, added.item.itemId, "draft.json")));
+
+  // Photos from files, only for an item with none.
+  const picture = join(root, "boots.png");
+  await sharp({ create: { width: 600, height: 800, channels: 3, background: "red" } }).png().toFile(picture);
+  await assert.rejects(run("add_photos", { itemId: added.item.itemId, paths: ["boots.png"] }), /full file paths/);
+  await assert.rejects(run("add_photos", { itemId: added.item.itemId, paths: [join(root, "none.png")] }), /No file at/);
+  await assert.rejects(run("add_photos", { itemId: added.item.itemId, paths: [join(data, added.item.itemId, "draft.json")] }), /not a supported raster image/);
+  assert.deepEqual(await run("add_photos", { itemId: added.item.itemId, paths: [picture] }), { added: 1, photoCount: 1 });
+  assert.deepEqual(await run("add_photos", { itemId: added.item.itemId, paths: [picture] }), { added: 0, photoCount: 1 });
+  const cover = await run("get_photo", { itemId: added.item.itemId });
+  assert.equal((await sharp(Buffer.from(cover.data, "base64")).metadata()).width, 600);
 
   await gui.close();
   await assert.rejects(run("list_items"), /not running/);

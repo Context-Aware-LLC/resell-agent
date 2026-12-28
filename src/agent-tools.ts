@@ -1,12 +1,14 @@
 // What an agent can do in the app, as plain functions. src/mcp.ts describes them to agents and passes calls here.
 // All of it is about records on this computer: nothing here posts, changes or ends a listing.
+import { readFile, stat } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 import { activeListings } from "./ebay/live.js";
 import type { DraftListRow } from "./gui-drafts.js";
 import type { EbayOrderLine } from "./ebay/orders.js";
 import { findItem, type Findable } from "./find-item.js";
 import { generalListing, itemFields } from "./item-fields.js";
 import { CONDITIONS, draftFromWords } from "./new-item.js";
-import { HttpError } from "./photo-store.js";
+import { GUI_MAX_PHOTO_BYTES, GUI_MAX_PHOTO_COUNT, HttpError } from "./photo-store.js";
 import { localDay, SALE_MARKETS, saleDate, type Sale, type SalesStore } from "./sales.js";
 import { isExpectedPlatformUrl } from "./browser-automation.js";
 import { isBrowserMarket, type BrowserMarket, type PlatformPublishResult } from "./publish.js";
@@ -38,6 +40,7 @@ export interface AgentApp {
   setTags(draftId: string, tags: string[]): Promise<string[]>;
   /** Records that an item is up on a marketplace Sam posts to by hand. */
   markListed(draftId: string, listing: HandListing): Promise<void>;
+  addPhotos(draftId: string, inputs: Buffer[]): Promise<void>;
 }
 
 export interface HandListing {
@@ -194,6 +197,24 @@ export function agentTools(app: AgentApp): Record<string, (args: Args) => Promis
       const changed = !prior || next.postedAt !== (prior.postedAt ?? null) || next.url !== prior.url;
       if (changed) await app.markListed(item.draftId, next);
       return { changed, item: brief(itemOf(args)) };
+    },
+    async add_photos(args) {
+      const item = itemOf(args);
+      const paths = args.paths;
+      if (!Array.isArray(paths) || !paths.length || paths.length > GUI_MAX_PHOTO_COUNT || !paths.every((p) => typeof p === "string" && isAbsolute(p))) {
+        throw new HttpError(400, `paths must be 1 to ${GUI_MAX_PHOTO_COUNT} full file paths.`);
+      }
+      // Only an item with none, so the same call again adds nothing and Sam's own photos are left alone.
+      if (item.photoCount) return { added: 0, photoCount: item.photoCount };
+      const inputs: Buffer[] = [];
+      for (const path of paths as string[]) {
+        const file = await stat(path).catch(() => null);
+        if (!file?.isFile()) throw new HttpError(404, `No file at ${path}.`);
+        if (file.size > GUI_MAX_PHOTO_BYTES) throw new HttpError(413, `${path} is too large.`);
+        inputs.push(await readFile(path));
+      }
+      await app.addPhotos(item.draftId, inputs);
+      return { added: inputs.length, photoCount: itemOf(args).photoCount };
     },
     async get_photo(args) {
       const item = itemOf(args);
