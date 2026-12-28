@@ -109,7 +109,7 @@ try {
     return result.content[0].type === "text" ? JSON.parse(result.content[0].text) : result.content[0];
   };
   const names = (await client.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ["ebay_activity", "ebay_missing", "ebay_orders", "find_item", "get_item", "get_photo", "import_ebay", "list_items", "list_sales", "record_sale", "sales_summary", "set_tags", "undo_sale", "update_sale"]);
+  assert.deepEqual(names, ["ebay_activity", "ebay_missing", "ebay_orders", "find_item", "get_item", "get_photo", "import_ebay", "list_items", "list_sales", "mark_listed", "record_sale", "sales_summary", "set_tags", "undo_sale", "update_sale"]);
 
   assert.equal((await run("list_items")).total, 2);
   assert.equal((await run("get_item", { itemId: tote })).listing.title, "Coach Red Leather Tote");
@@ -183,6 +183,16 @@ try {
   assert.equal((await run("list_items", { tag: "leather" })).total, 2);
   await assert.rejects(run("set_tags", { itemIds: [tote], add: ["x".repeat(31)] }), /at most 30/);
   assert.deepEqual(JSON.parse(readFileSync(join(data, tote, "draft.json"), "utf8")).tags, ["Bags", "Leather"]);
+
+  // A listing Sam made by hand: recorded without a link, dated only when the day is known, and never changed after.
+  await assert.rejects(run("mark_listed", { itemId: belt, marketplace: "depop", url: "https://example.com/x" }), /depop link/);
+  await assert.rejects(run("mark_listed", { itemId: belt, marketplace: "ebay" }));
+  const depop = async () => (await run("get_item", { itemId: belt })).marketplaces.find((m: any) => m.platform === "depop");
+  assert.equal((await run("mark_listed", { itemId: belt, marketplace: "depop" })).changed, true);
+  assert.deepEqual(await depop(), { platform: "depop", state: "published" }, "no date is made up");
+  assert.equal((await run("mark_listed", { itemId: belt, marketplace: "depop", postedOn: "2026-11-20" })).changed, true);
+  assert.equal((await run("mark_listed", { itemId: belt, marketplace: "depop", postedOn: "2026-11-21" })).changed, false);
+  assert.equal((await depop()).postedAt, new Date("2026-11-20T12:00:00").toISOString());
 
   // Broad tags come first and keep their spelling.
   assert.deepEqual((await run("set_tags", { itemIds: [belt], add: ["belts", "accessory", "MEN"] })).items[0].tags, ["Men", "Accessory", "belts", "Leather"]);

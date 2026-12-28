@@ -119,6 +119,13 @@ tool("set_tags",
   "Adds or removes Sam's own tags on items; the rest of their tags stay. They filter items in the app, and Sam also copies them into Vendoo's public tags, so add nothing private. They are a category path said in flat tags, broadest first: Men, Footwear, Boots, or Item, Electronic, Mouse. Start with one of " +
   `these where it fits (${PRESET_TAGS.join(", ")}), then narrower ones as needed, reusing any already in use.`,
   { itemIds: z.array(itemId).min(1).max(200), add: z.array(z.string()).optional(), remove: z.array(z.string()).optional() }, writes);
+tool("mark_listed",
+  "Records that an item is already up on a marketplace Sam posts to by hand, when he says so or gives a list of his listings. Only when it is clearly the same thing, else ask Sam. Fills in a missing date or link on one already recorded, and never changes one. It posts nothing.",
+  {
+    itemId, marketplace: z.enum(["poshmark", "depop", "offerup", "nextdoor"]),
+    postedOn: date.optional().describe("The day it was listed. Leave out if not known; a last-updated date is not it"),
+    url: z.string().url().optional().describe("The listing's link, if known"),
+  }, writes);
 tool("ebay_activity", "Watchers and open offers on the live eBay listings.", {}, { ...reads, openWorldHint: true });
 tool("ebay_orders",
   "Sam's recent eBay orders, straight from eBay, each matched to its item and to the sale already recorded for it. Skip any with notASale set.",

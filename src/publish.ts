@@ -50,8 +50,8 @@ export interface PlatformPublishResult {
   env?: "sandbox" | "production";
   /** Browser fills only: ties a result to the `filling` entry its fill wrote (E11). */
   attemptId?: string;
-  /** When the listing went up. Absent where nobody recorded it; eBay is asked for its own. */
-  postedAt?: string;
+  /** When the listing went up. Absent or null where nobody knows; eBay is asked for its own. */
+  postedAt?: string | null;
 }
 
 export interface PublishRunResult {
@@ -222,8 +222,9 @@ export function mergePublishResults(previous: PlatformPublishResult[], current: 
     const prior = byPlatform.get(result.platform);
     // Newly posted is posted now. One that was already up keeps its date, or stays without one.
     const postedAt = result.status !== "published" ? undefined
-      : result.postedAt ?? (prior?.status === "published" ? prior.postedAt : new Date().toISOString());
-    byPlatform.set(result.platform, postedAt ? { ...result, postedAt } : result);
+      : result.postedAt !== undefined ? result.postedAt
+      : prior?.status === "published" ? prior.postedAt : new Date().toISOString();
+    byPlatform.set(result.platform, postedAt === undefined ? result : { ...result, postedAt });
   }
   return [...byPlatform.values()];
 }

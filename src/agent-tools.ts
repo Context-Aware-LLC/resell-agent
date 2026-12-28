@@ -6,10 +6,11 @@ import type { EbayOrderLine } from "./ebay/orders.js";
 import { findItem, type Findable } from "./find-item.js";
 import { generalListing, itemFields } from "./item-fields.js";
 import { HttpError } from "./photo-store.js";
-import { SALE_MARKETS, saleDate, type Sale, type SalesStore } from "./sales.js";
-import type { PlatformPublishResult } from "./publish.js";
+import { localDay, SALE_MARKETS, saleDate, type Sale, type SalesStore } from "./sales.js";
+import { isExpectedPlatformUrl } from "./browser-automation.js";
+import { isBrowserMarket, type BrowserMarket, type PlatformPublishResult } from "./publish.js";
 import { allTags } from "./tags.js";
-import type { DraftBundle } from "./types.js";
+import { PLATFORM_NAMES, type DraftBundle, type Platform } from "./types.js";
 
 export interface AgentItem {
   draftId: string;
@@ -32,6 +33,8 @@ export interface AgentApp {
   /** Saves a listing made outside the app as a new item, or onto `draftId`. Gives the item's id. */
   importEbay(listingId: string, draftId?: string): Promise<string>;
   setTags(draftId: string, tags: string[]): Promise<string[]>;
+  /** Records that an item is up on a marketplace Sam posts to by hand. */
+  markListed(draftId: string, listing: { platform: BrowserMarket; postedAt: string | null; url?: string }): Promise<void>;
 }
 
 type Args = Record<string, unknown>;
@@ -142,6 +145,21 @@ export function agentTools(app: AgentApp): Record<string, (args: Args) => Promis
         out.push({ itemId: item.draftId, tags: await app.setTags(item.draftId, [...kept, ...add]) });
       }
       return { items: out, allTags: allTags(app.items().map((item) => item.row)) };
+    },
+    async mark_listed(args) {
+      const item = itemOf(args);
+      const platform = args.marketplace as Platform;
+      if (!Object.hasOwn(PLATFORM_NAMES, String(platform)) || !isBrowserMarket(platform)) throw new HttpError(400, "marketplace must be one Sam posts to by hand. eBay listings come in with import_ebay.");
+      const url = args.url === undefined ? undefined : text(args, "url");
+      if (url !== undefined && !isExpectedPlatformUrl(platform, url)) throw new HttpError(400, `url must be an https ${platform} link.`);
+      if (args.postedOn !== undefined && saleDate(args.postedOn, "postedOn") > localDay()) throw new HttpError(400, "postedOn can't be in the future.");
+      // Midday, so it is the same day in any nearby time zone.
+      const postedAt = args.postedOn === undefined ? null : new Date(`${saleDate(args.postedOn, "postedOn")}T12:00:00`).toISOString();
+      const prior = item.publishResults.find((r) => r.platform === platform && r.status === "published");
+      const next = { platform, postedAt: prior?.postedAt ?? postedAt, url: prior?.url ?? url };
+      const changed = !prior || next.postedAt !== (prior.postedAt ?? null) || next.url !== prior.url;
+      if (changed) await app.markListed(item.draftId, next);
+      return { changed, item: brief(itemOf(args)) };
     },
     async get_photo(args) {
       const item = itemOf(args);

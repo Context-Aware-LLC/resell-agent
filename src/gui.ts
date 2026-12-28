@@ -1359,6 +1359,13 @@ async function handleMark(req: IncomingMessage, draftId: string, res: ServerResp
   sendJson(res, 200, { publishResults: record.publishResults, changes: out.changes });
 }
 
+async function markListed(record: DraftRecord, listing: { platform: BrowserMarket; postedAt: string | null; url?: string }): Promise<void> {
+  if (activePublishes.has(record.draftId)) throw new HttpError(409, "That item is being published. Wait for that to finish.");
+  record.publishResults = mergePublishResults(record.publishResults, [{ ...listing, status: "published", message: "Marked posted by hand." }]);
+  record.updatedAt = new Date().toISOString();
+  await persistDraft(record);
+}
+
 /** Keeps the date eBay gives for a listing whose posting the app did not record. */
 async function savePostedDates(items: Record<string, { listingKey: string; data: EbayActivity | null }>): Promise<void> {
   for (const [draftId, { listingKey, data }] of Object.entries(items)) {
@@ -1935,6 +1942,7 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
       items: () => draftListRows(drafts.values()).map((row) => agentItem(drafts.get(row.draftId)!)),
       sales, photo: agentPhoto, activity: () => readItemActivity(drafts.values()), ebayOrders: readEbayOrders, importEbay,
       setTags: (draftId, tags) => setTags(drafts.get(draftId)!, tags),
+      markListed: (draftId, listing) => markListed(drafts.get(draftId)!, listing),
     }));
     const bridge = createServer((request, response) => {
       const { port } = bridge.address() as AddressInfo;
