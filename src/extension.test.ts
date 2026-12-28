@@ -144,6 +144,16 @@ async function inBrowser(executablePath: string): Promise<void> {
     assert.match((await fill("Tags (public)"))!, /Check them there/);
     assert.equal(await value("f11"), "Men, Footwear, boots, Something very long");
 
+    // "Item" is for Sam: a label, never a public tag, and still on the item after the public row is edited.
+    const publicTags = row("Tags (public)").locator("textarea");
+    await row("Labels").locator("textarea").fill("Item, Music");
+    await row("Labels").locator("textarea").blur();
+    await panel.waitForFunction(() => (document.querySelector('textarea[aria-label="Tags (public)"]') as HTMLTextAreaElement).value === "Music");
+    await publicTags.fill("Music, Stand");
+    await fill("Tags (public)");
+    assert.equal(await value("f11"), "Music, Stand");
+    assert.deepEqual((await ask(`/item/${draftId}`, ours)).body.tags, ["Item", "Music", "Stand"]);
+
     // No such option, and no such field: left for Sam, who can point at one.
     await row("Condition").locator("select").selectOption("fair");
     assert.match((await fill("Condition"))!, /No option matches/);

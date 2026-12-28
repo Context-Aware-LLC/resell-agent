@@ -8,6 +8,9 @@ const LOOK_MS = 3000;
 const ORDER = ["title", "description", "price", "brand", "category", "condition", "size", "color", "labels", "tags"];
 /** Both are the app's tags: Vendoo keeps private labels and public tags apart. */
 const TAG_ROWS = ["labels", "tags"];
+/** "Item" only sorts non-clothing for Sam; it tells a buyer nothing. */
+const isPrivate = (tag) => tag.trim().toLowerCase() === "item";
+const tagText = (name, tags) => tags.filter((tag) => name === "labels" || !isPrivate(tag)).join(", ");
 const CONDITIONS = { NWT: "New with tags", "like-new": "Like new", good: "Good", fair: "Fair" };
 const $ = (id) => document.getElementById(id);
 
@@ -57,8 +60,8 @@ async function withPage(work) {
 const rowsOf = (data) => [
   { name: "title", label: "Title", value: data.general.title },
   { name: "description", label: "Description", value: data.general.description },
-  { name: "labels", label: "Labels", value: (data.tags ?? []).join(", ") },
-  { name: "tags", label: "Tags (public)", value: (data.tags ?? []).join(", ") },
+  { name: "labels", label: "Labels", value: tagText("labels", data.tags ?? []) },
+  { name: "tags", label: "Tags (public)", value: tagText("tags", data.tags ?? []) },
   ...data.fields,
 ].sort((a, b) => (ORDER.indexOf(a.name) + 1 || 99) - (ORDER.indexOf(b.name) + 1 || 99));
 
@@ -96,9 +99,14 @@ function rowEl(row) {
     if (input.value.trim() === saved.trim()) return;
     const value = input.value.trim();
     const change = TAG_ROWS.includes(row.name) ? null : row.name === "title" || row.name === "description" ? { general: { [row.name]: value } } : { fields: { [row.name]: value } };
-    const answer = await app(`/item/${item.draftId}`, { method: "PATCH", body: JSON.stringify(change ? { item: change } : { tags: value.split(",") }) });
+    // The public row does not show a private tag, so saving it must not lose one.
+    const kept = row.name === "tags" ? (item.tags ?? []).filter(isPrivate) : [];
+    const answer = await app(`/item/${item.draftId}`, { method: "PATCH", body: JSON.stringify(change ? { item: change } : { tags: [...kept, ...value.split(",")] }) });
     // Tags come back tidied and in order.
-    if (!change) input.value = (await answer.json()).tags.join(", ");
+    if (!change) {
+      item.tags = (await answer.json()).tags;
+      input.value = tagText(row.name, item.tags);
+    }
     saved = change ? value : input.value;
   }
   async function send(useClicked) {

@@ -566,7 +566,7 @@ ${PREP_CSS}${TAGS_CSS}
       </div>
       <section class="card">
         <h3>Tags</h3>
-        <p class="muted">For filtering and sorting here. In Vendoo they can fill both Labels and Tags, and buyers can see Vendoo's Tags.</p>
+        <p class="muted">For filtering and sorting here. In Vendoo they can fill both Labels and Tags, and buyers can see Vendoo's Tags. "Item" stays out of those.</p>
         <div id="item-tags"></div>
       </section>
       <section class="card">

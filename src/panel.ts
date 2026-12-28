@@ -31,8 +31,9 @@ export function panelRows(general: GeneralListing, fields: ItemField[], tags: st
       ...field,
       value: field.name === "condition" ? (CONDITION_WORDS[field.value] ?? field.value) : field.value,
     })),
-    // Vendoo has both, and they take the same words.
-    { name: "tags", label: "Labels and tags", value: tags.join(", "), source: null },
+    // Vendoo has both. "Item" only sorts non-clothing for Sam, so buyers don't get it.
+    { name: "labels", label: "Labels", value: tags.join(", "), source: null },
+    { name: "tags", label: "Tags (public)", value: tags.filter((tag) => tag.toLowerCase() !== "item").join(", "), source: null },
   ];
   return { rows: all.filter((row) => row.value), blank: all.filter((row) => !row.value).map((row) => row.label) };
 }
