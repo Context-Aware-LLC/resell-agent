@@ -13,6 +13,8 @@ What changed for people using the app. Format based on [Keep a Changelog](https:
 - Choose per photo whether the listing gets the cutout or the original, or leaves it out. The writer still reads every original, so tags count.
 - Keep an item beside any crosslister's form in a side panel: click a value to copy it, and drag its photos in, one or all at once.
 - Pull one edge of a locked crop box anywhere in the photo to make it bigger.
+- A Sales page: what sold, where, and what you kept after fees, shipping and cost. Mark an item sold on its page, and undo it if it was a mistake.
+- Agents such as Claude and Codex can connect to the app to find items, read eBay orders and record sales.
 - An item page with one general title and description to copy anywhere, and every detail marked with where it came from.
 - eBay and Poshmark sold-search buttons for each item.
 - Update a live eBay listing from its item, including its photos, and pick which changes to send.

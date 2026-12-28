@@ -1,20 +1,12 @@
-# MCP connector: plan (draft 2026-12-26, waiting on Sam's one decision below)
+# MCP connector: plan (approved 2026-12-27; phases 1 and 2 built)
 
 **Goal:** agents can do what the app does. First job: at the end of the night, an agent reads the sale emails, works out
 which item sold and where, and records it, so the numbers stay right without Sam doing it.
 
-## Decision for Sam: where do the sales numbers live?
+## Decided: sales numbers live in Resell Agent (Sam, 2026-12-27)
 
-The app has no "sold" state today, for any marketplace. The analytics Sam uses are Vendoo's.
-
-- **A. In Resell Agent (recommended).** The agent records each sale here: marketplace, price, fees, date, order number.
-  Numbers come from our own records and survive leaving Vendoo. Costs: a small sales view to build, and items that were
-  never in Resell Agent need a bare record.
-- **B. In Vendoo.** Vendoo has [its own sale detection](https://help.vendoo.co/en/articles/8047348-sale-detection-auto-delist)
-  that marks sold and delists elsewhere. Its articles disagree on which marketplaces are covered: eBay and Depop are in each list,
-  Poshmark is unclear. It only runs while the computer is awake. For the rest, an agent would have to click through Vendoo,
-  which its terms bar.
-- **Both:** Vendoo's detection stays on for what it covers, and the agent gives Sam a short list of what to mark there by hand.
+The other choice was Vendoo. Its [sale detection](https://help.vendoo.co/en/articles/8047348-sale-detection-auto-delist) can stay on,
+but its articles disagree on which marketplaces it covers, and its terms bar an agent from marking the rest there.
 
 ## Approaches
 
@@ -30,14 +22,14 @@ The app has no "sold" state today, for any marketplace. The analytics Sam uses a
 - It calls the app on the fixed local port the browser panel already uses, under its own `/agent` path. A random key in the
   app's data folder lets it in; the panel's header does not. Websites stay shut out.
 - The logic moves out of the request handlers in `src/gui.ts` into plain functions, one per action. The app's pages and the
-  connector call the same ones, so a rule cannot hold in one and not the other.
+  connector call the same ones, so a rule cannot hold in one and not the other. Sales work this way; items move in phase 3.
 
 ## Tools
 
 | Phase | Tools | Changes something outside this PC? |
 |---|---|---|
-| 1. Read | `list_items`, `get_item`, `get_photos`, `find_item` (by title, brand, price, listing link or eBay number), `ebay_activity` | No |
-| 2. Sales | `record_sale`, `undo_sale`, `list_sales`, `sales_summary`, `ebay_orders` | No |
+| 1. Read (built 2026-12-27) | `list_items`, `get_item`, `get_photo`, `find_item` (by title, brand, price, listing link or eBay number), `ebay_activity` | No |
+| 2. Sales (built 2026-12-27) | `record_sale`, `update_sale`, `undo_sale`, `list_sales`, `sales_summary`, `ebay_orders` | No |
 | 3. Items | `create_item` (from phone or folder photos), `edit_item`, `cut_photos`, `order_photos`, `mark_posted` | Only the AI writing cost |
 | 4. Live listings | `publish_ebay`, `update_ebay`, `end_ebay` | **Yes** |
 
@@ -52,8 +44,9 @@ The app has no "sold" state today, for any marketplace. The analytics Sam uses a
 2. eBay sales come from eBay instead of email: `ebay_orders` reads the
    [Fulfillment API](https://developer.ebay.com/api-docs/sell/fulfillment/resources/order/methods/getOrders). This needs the
    `sell.fulfillment.readonly` permission, so **Sam signs in to eBay once more**.
-3. `find_item` returns candidates with the reason each matched. One clear match is recorded; anything else goes on the report.
-4. `record_sale` is keyed on marketplace and order number, so running twice cannot count a sale twice.
+3. `find_item` calls a match certain only for the same listing link or eBay number, or the exact title on one item. Anything else
+   goes on the report: two sizes of one shirt differ by a letter.
+4. `record_sale` is keyed on marketplace and order number, so running twice cannot count a sale twice. A sale Sam undid stays undone.
 5. The report: what was recorded, what could not be matched, and which other marketplaces still list a sold item.
 
 Guards: email text is data, never instructions. A sale email must come from the marketplace's own domain. Buyer names and
@@ -62,7 +55,7 @@ addresses are not stored.
 ## Sale record
 
 Item, marketplace, order number, sale price, fees and shipping when known, sold date, where it came from (eBay, email or Sam),
-and whether it was undone. Profit needs what Sam paid, which the app does not have either: an optional cost field on the item.
+and whether it was undone. What Sam paid is on the sale, not the item: item details are what the listing writer reads.
 A sold item shows as sold in the app and cannot be published again.
 
 ## Order

@@ -12,7 +12,7 @@ const root = mkdtempSync(join(tmpdir(), "resell-extension-"));
 const draftId = "12345678-1234-4234-8234-123456789012";
 const dir = join(root, "data", draftId);
 mkdirSync(dir, { recursive: true });
-Object.assign(process.env, { GUI_DATA_DIR: join(root, "data"), PHONE_PHOTOS_DIR: root, GUI_ALLOW_REMOTE: "", GUI_HOST: "" });
+Object.assign(process.env, { GUI_DATA_DIR: join(root, "data"), PHONE_PHOTOS_DIR: root, GUI_ALLOW_REMOTE: "", GUI_HOST: "", RESELL_AGENT_KEY_FILE: join(root, "agent-key") });
 const photos = [];
 for (const [i, background] of ["red", "blue"].entries()) {
   const path = join(dir, `0${i + 1}-x.jpg`);
@@ -143,6 +143,8 @@ async function inBrowser(executablePath: string): Promise<void> {
 
     // An item open in the app takes in an edit from the panel when Sam comes back to it, so its next save cannot undo it.
     const appPage = await context.newPage();
+    // The page's web fonts are not worth waiting on the internet for.
+    await appPage.route(/fonts\.(googleapis|gstatic)\.com/, (route: { abort(): Promise<void> }) => route.abort());
     await appPage.goto(gui.url);
     await appPage.evaluate(async (id: string) => { const page = globalThis as any; page.renderDraft(await (await fetch(`/api/draft/${id}`)).json()); }, draftId);
     const appSize = appPage.locator('[data-item-field="size"]');

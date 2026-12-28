@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { spawn } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { chmod, copyFile, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join, resolve, sep } from "node:path";
 import { buildConsentUrl, exchangeCode } from "./ebay/auth.js";
@@ -18,6 +18,10 @@ import {
   type FillRecorder,
   type PlatformPublishResult,
 } from "./publish.js";
+import { ensureAgentKey, LOCAL_PORT } from "./agent-link.js";
+import { agentTools, liveOn, type AgentItem } from "./agent-tools.js";
+import { readEbayOrders } from "./ebay/orders.js";
+import { openSales, SALE_MARKETS, type SalesStore } from "./sales.js";
 import { applyMark, CliError, settleFill, type MarkAction } from "./draft-file.js";
 import { appDataRoot, expectedHost, isExpectedPlatformUrl } from "./browser-automation.js";
 import { prefillStock, RESELL_DIR, type PrefillStock } from "./batch.js";
@@ -25,10 +29,10 @@ import { lazyDepopSession } from "./depop-fill.js";
 import { buildGuiScript, type GuiBootState } from "./gui-client.js";
 import { ACTIVITY_POLL_MS, createItemActivityReader } from "./gui-activity.js";
 import { createInbox, phoneFolder, type Inbox } from "./inbox.js";
-import { draftListRows, isGuiDraftId, unmappedByMarket } from "./gui-drafts.js";
+import { draftListRow, draftListRows, isGuiDraftId, unmappedByMarket } from "./gui-drafts.js";
 import { applyItemEdits, generalListing, itemFields, soldSearches } from "./item-fields.js";
 import { estimatedItemDimensions, ITEM_TYPES, ITEM_TYPE_LABELS } from "./item-type.js";
-import { API_PLATFORMS, GUI_PLATFORMS, mergeEditableListingFields, validatePlatformSelection } from "./gui-validation.js";
+import { API_PLATFORMS, GUI_PLATFORMS, mergeEditableListingFields, stableGuiSku, validatePlatformSelection } from "./gui-validation.js";
 import { applyRuntimeSettings, resetRuntimeSettings, RUNTIME_SECRET_KEYS } from "./runtime-settings.js";
 import {
   GUI_MAX_IMAGE_PIXELS, GUI_MAX_PHOTO_COUNT, GUI_MAX_TOTAL_PHOTO_BYTES, HttpError, storePhotos, type UploadedPhoto,
@@ -66,6 +70,8 @@ export const activePublishes = new Set<string>();
 let inbox: Inbox;
 /** Photos being cropped and cut out; set when the GUI starts. */
 let preps: PrepStore;
+/** What sold, where and for how much; opened when the GUI starts. */
+let sales: SalesStore;
 /** Writes the item. An object so tests can swap it. */
 export const draftBuilder = { build: buildDraft };
 /** The cutout process, or null where Listing Prep or ComfyUI is missing. An object so tests can swap it. */
@@ -341,6 +347,9 @@ function renderPage(boot: GuiBootState): string {
     .table { width: 100%; border-collapse: collapse; border-top: 1px solid var(--line); }
     .table th, .table td { padding: 0.7rem 0.5rem; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
     .table th { color: var(--gold-ink); font-size: 0.74rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+    .sales-scroll { overflow-x: auto; margin-top: 1.4rem; }
+    .sales-scroll input { width: 6.2rem; padding: 0.4rem 0.5rem; }
+    .sale-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); gap: 1rem; align-items: end; }
     .retail-list { margin: 0.4rem 0 0; padding-left: 1.1rem; }
     .retail-list a { color: var(--gold-ink); font-weight: 600; }
     .listing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
@@ -441,6 +450,7 @@ ${PREP_CSS}
         <button id="nav-new" type="button" data-nav="listing">New listing</button>
         <button id="nav-items" type="button" data-nav="items">Items</button>
         <button id="nav-drafts" type="button" data-nav="drafts">Drafts &amp; posting</button>
+        <button id="nav-sales" type="button" data-nav="sales">Sales</button>
       </nav>
     </div>
     <div class="wrap"><div id="global-status" data-kind="info" role="status">Choose photos to begin.</div></div>
@@ -567,7 +577,23 @@ ${PREP_CSS}
         <div id="sold-searches" class="copy-actions"></div>
         <div id="summary"></div>
       </section>
+      <section class="card">
+        <h3>Sale</h3>
+        <div id="item-sale"></div>
+      </section>
     </div>
+    <section class="wrap" data-view="sales" hidden aria-labelledby="sales-heading">
+      <div class="drafts-head">
+        <div><span class="eyebrow">What sold</span><h2 id="sales-heading">Sales</h2></div>
+        <label>Show<select id="sales-range"><option value="month">This month</option><option value="last">Last month</option><option value="year">This year</option><option value="all">All time</option></select></label>
+      </div>
+      <div class="card">
+        <div id="sales-totals" class="summary-grid" aria-live="polite"></div>
+        <p id="sales-missing" class="muted"></p>
+        <div id="sales-markets"></div>
+        <div id="sales-list" class="sales-scroll"></div>
+      </div>
+    </section>
     <div class="wrap" data-view="drafts" hidden>
       <section id="publish-panel" class="card" hidden>
         <div class="drafts-head">
@@ -736,6 +762,7 @@ function serializedRecord(record: DraftRecord): Record<string, unknown> {
     fields: itemFields(record.draft),
     general: generalListing(record.draft),
     soldSearches: soldSearches(record.draft.attributes),
+    sale: sales.forItem(record.draftId),
   };
 }
 
@@ -1109,6 +1136,8 @@ async function handlePublish(req: IncomingMessage, boot: GuiBootState, res: Serv
     sendJson(res, 404, { error: "Draft not found. Build a new draft." });
     return;
   }
+  const sale = severalCopies(record) ? null : sales.forItem(draftId);
+  if (sale) throw new HttpError(409, `This item is recorded as sold on ${SALE_MARKETS[sale.marketplace]}. If that is wrong, undo the sale before posting it.`);
   if (activePublishes.has(draftId)) throw new HttpError(409, "This draft is already being published. Wait for the current result before retrying.");
   activePublishes.add(draftId);
   try {
@@ -1246,7 +1275,47 @@ async function handleMark(req: IncomingMessage, draftId: string, res: ServerResp
 
 /** The Drafts list: every draft in the in-memory store (the same records open/publish/mark use), newest first. */
 function handleListDrafts(res: ServerResponse): void {
-  sendJson(res, 200, { drafts: draftListRows(drafts.values()) });
+  sendJson(res, 200, { drafts: draftListRows(drafts.values()).map((row) => ({ ...row, sale: sales.forItem(row.draftId) })) });
+}
+
+const severalCopies = (record: DraftRecord): boolean => (record.ebay?.quantity ?? 1) > 1;
+
+function agentItem(record: DraftRecord): AgentItem {
+  return {
+    draftId: record.draftId, row: draftListRow(record), draft: record.draft, photoCount: record.photos.length, publishResults: record.publishResults,
+    sku: stableGuiSku(record.draftId, record.guiSkuPrefix ?? ""), several: severalCopies(record),
+  };
+}
+
+/** A photo small enough for an agent to look at. */
+async function agentPhoto(draftId: string, index: number): Promise<{ data: string; mimeType: string }> {
+  const sharp = (await import("sharp")).default;
+  const bytes = await sharp(drafts.get(draftId)!.photos[index].path).resize(1024, 1024, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer();
+  return { data: bytes.toString("base64"), mimeType: "image/jpeg" };
+}
+
+/** The Sales page: GET lists, POST records Sam's own entry, PATCH fills in numbers, and POST :id/undo takes one back. */
+async function handleSales(req: IncomingMessage, res: ServerResponse, method: string, parts: string[], params: URLSearchParams): Promise<boolean> {
+  const [id, word] = parts;
+  if (!id && method === "GET") {
+    const range = { from: params.get("from") || undefined, to: params.get("to") || undefined };
+    sendJson(res, 200, { sales: sales.list(range), summary: sales.summary(range) });
+  } else if (!id && method === "POST") {
+    const body = await parseJsonBody(req);
+    const record = typeof body.draftId === "string" ? drafts.get(body.draftId) : undefined;
+    if (!record) throw new HttpError(404, "That item was deleted.");
+    const { sale } = await sales.record({
+      draftId: record.draftId, title: generalListing(record.draft).title || draftListRow(record).title, marketplace: body.marketplace,
+      orderNumber: body.orderNumber, price: body.price, fees: body.fees, shipping: body.shipping, cost: body.cost, soldOn: body.soldOn,
+      origin: "you", bundle: true, several: severalCopies(record),
+    });
+    sendJson(res, 200, { sale, stillListedOn: severalCopies(record) ? [] : liveOn(draftListRow(record), sale.marketplace) });
+  } else if (id && !word && method === "PATCH") sendJson(res, 200, { sale: await sales.amend(id, await parseJsonBody(req)) });
+  else if (id && word === "undo" && parts.length === 2 && method === "POST") {
+    await parseJsonBody(req);
+    sendJson(res, 200, { sale: await sales.undo(id) });
+  } else return false;
+  return true;
 }
 
 /** Removes a draft's stored folder. The client confirms first; a live eBay listing is not ended by this. */
@@ -1508,20 +1577,35 @@ export interface GuiHandle {
   host: string;
   /** An item's photo files in listing order, for the desktop app to drag. Empty when there is no such item. */
   photoPaths(draftId: string): string[];
-  /** Starts answering the browser panel (the extension folder), and gives the port. */
+  /** Starts answering the browser panel (the extension folder) and the agent connector (mcp.ts), and gives the port. */
   openExtension(port?: number): Promise<number>;
   close(): Promise<void>;
 }
 
-/** The port the browser panel looks for the app on (extension/panel.js). */
-export const EXTENSION_PORT = 47615;
+type ToolRunner = (req: IncomingMessage, name: string) => Promise<unknown>;
+
+/** Runs an agent's call. The key, which a website cannot read, is what lets it in. */
+function toolRunner(key: string, tools: ReturnType<typeof agentTools>): ToolRunner {
+  const expected = Buffer.from(key);
+  return async (req, name) => {
+    const given = Buffer.from(String(req.headers["x-resell-agent-key"] ?? ""));
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) throw new HttpError(403, "Only the Resell Agent connector may ask.");
+    if (req.method !== "POST" || !Object.hasOwn(tools, name)) throw new HttpError(404, "There is no such tool.");
+    return tools[name](await parseJsonBody(req));
+  };
+}
 
 /**
  * What the browser panel may do: list items, read one with its photos, and save an edit to one. A website cannot use it: the header
  * makes a browser ask first, which is never answered, and the Host check stops a site that points its own name at this computer.
  */
-async function handleExtension(req: IncomingMessage, res: ServerResponse, port: number): Promise<void> {
+async function handleExtension(req: IncomingMessage, res: ServerResponse, port: number, runTool: ToolRunner): Promise<void> {
   const origin = req.headers.origin;
+  if (req.url?.startsWith("/agent/")) {
+    if (req.headers.host !== `127.0.0.1:${port}` || origin) throw new HttpError(403, "Only the Resell Agent connector may ask.");
+    sendJson(res, 200, await runTool(req, req.url.slice("/agent/".length)));
+    return;
+  }
   if (req.headers.host !== `127.0.0.1:${port}` || req.headers["x-resell-panel"] !== "1" || (origin && !origin.startsWith("chrome-extension://"))) {
     throw new HttpError(403, "Only the Resell Agent browser panel may ask.");
   }
@@ -1559,6 +1643,7 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
   await chmod(DATA_DIR, 0o700);
   await cleanupAbandonedBuilds();
   await loadDraftRecords();
+  sales = await openSales(join(DATA_DIR, "sales.json"));
   inbox = createInbox(phoneFolder(), join(DATA_DIR, "inbox.json"));
   const prepDir = join(DATA_DIR, "prep");
   await rm(prepDir, { recursive: true, force: true });
@@ -1647,6 +1732,7 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
         return;
       }
       const parts = url.pathname.split("/").filter(Boolean);
+      if (parts[0] === "api" && parts[1] === "sales" && await handleSales(req, res, method, parts.slice(2), url.searchParams)) return;
       if (parts[0] === "api" && parts[1] === "prep") {
         if (parts.length === 2 && method === "POST") {
           sendJson(res, 200, await preps.create(await prepSources(req), drafts.get(url.searchParams.get("item") ?? "")?.cropRatio));
@@ -1734,10 +1820,14 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
   }, 60 * 60 * 1000);
   cleanupTimer.unref();
   let extension: Server | undefined;
-  const openExtension = async (wanted = EXTENSION_PORT): Promise<number> => {
+  const openExtension = async (wanted = LOCAL_PORT): Promise<number> => {
+    const runTool = toolRunner(await ensureAgentKey(), agentTools({
+      items: () => draftListRows(drafts.values()).map((row) => agentItem(drafts.get(row.draftId)!)),
+      sales, photo: agentPhoto, activity: () => readItemActivity(drafts.values()), ebayOrders: readEbayOrders,
+    }));
     const bridge = createServer((request, response) => {
       const { port } = bridge.address() as AddressInfo;
-      handleExtension(request, response, port).catch((error) => {
+      handleExtension(request, response, port, runTool).catch((error) => {
         sendJson(response, error instanceof HttpError ? error.status : 500, { error: String(error instanceof Error ? error.message : error) });
       });
     });

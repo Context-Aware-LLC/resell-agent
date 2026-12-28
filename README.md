@@ -358,6 +358,27 @@ To install: open `chrome://extensions`, turn on **Developer mode**, choose **Loa
 folder. The app must be running; the panel reaches it on `127.0.0.1:47615`. Another crosslister is an entry in
 `extension/sites.js` and its address in `extension/manifest.json`.
 
+#### Sales
+
+Mark an item sold in the **Sale** section of its page, or let an agent record it (below). The **Sales** page shows totals by month and
+marketplace, and lets you fill in fees, shipping and what you paid. A blank means not known, so net stays high until it is filled in.
+Undo takes a sale back. A sold item can't be published until its sale is undone. Sales live in `sales.json` beside the items, so
+deleting an item keeps its sale.
+
+#### Agents
+
+`dist/mcp.js` is an MCP connector: an agent can find and read items, read eBay orders, and record, correct and total sales. It talks to
+the app on `127.0.0.1:47615`, and opens the app if it is closed. It can't post, change or end a listing. A key in
+`%LOCALAPPDATA%\resell-agent\agent-key` keeps websites out. To add it:
+
+```
+claude mcp add --scope user resell-agent -- node <this folder>/dist/mcp.js
+codex mcp add resell-agent -- node <this folder>/dist/mcp.js
+```
+
+Reading eBay orders needs one more eBay sign-in, because an older sign-in did not ask for it: `npm run auth-url`, approve, then
+`npm run auth-exchange -- <code>`, and replace `EBAY_USER_REFRESH_TOKEN` in `.env`. Publishing works either way.
+
 Marketplace cards and publishing are on **Drafts & posting**. Its list shows every stored GUI draft, newest first, with its first
 photo, title, price, created time and each market's state (a published one links
 to the listing). **Open** loads a draft back into the review view to edit and
@@ -608,6 +629,12 @@ src/
   depop-fill.ts     Depop sell-form script, selector map, submit detection, session
   browser-automation.ts  installed Chrome on a dedicated profile, over CDP
   gui-validation.ts  GUI boundary validation, editable-field merge, stable SKU
+  mcp.ts            MCP connector: tool descriptions, passes calls to the app
+  agent-tools.ts    what those tools do, inside the app
+  agent-link.ts     the port and key between the two
+  find-item.ts      matches a sale email to an item
+  sales.ts          the sales record (sales.json)
+  sales-client.ts   browser script for the Sales page
   gui-drafts.ts     GUI Drafts list rows, draft-id format
   item-fields.ts    an item's fields, where each value came from, edits, sold-search links
   env.ts            shared truthy environment-flag parser
@@ -628,6 +655,7 @@ src/
     taxonomy.ts     category suggestion + required aspects
     media.ts        local photos -> eBay Media API image URLs
     sell.ts         inventory item -> offer -> publish
+    orders.ts       read-only orders, without the buyer
     revise.ts       compare a draft with its live listing, update the chosen fields
 ```
 

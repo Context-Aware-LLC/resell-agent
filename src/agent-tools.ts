@@ -1,0 +1,147 @@
+// What an agent can do in the app, as plain functions. src/mcp.ts describes them to agents and passes calls here.
+// All of it is about records on this computer: nothing here posts, changes or ends a listing.
+import type { DraftListRow } from "./gui-drafts.js";
+import type { EbayOrderLine } from "./ebay/orders.js";
+import { findItem, type Findable } from "./find-item.js";
+import { generalListing, itemFields } from "./item-fields.js";
+import { HttpError } from "./photo-store.js";
+import { SALE_MARKETS, saleDate, type Sale, type SalesStore } from "./sales.js";
+import type { PlatformPublishResult } from "./publish.js";
+import type { DraftBundle } from "./types.js";
+
+export interface AgentItem {
+  draftId: string;
+  row: DraftListRow;
+  draft: DraftBundle;
+  photoCount: number;
+  publishResults: PlatformPublishResult[];
+  /** The code eBay knows it by. */
+  sku: string;
+  /** Listed in more than one copy. */
+  several: boolean;
+}
+
+export interface AgentApp {
+  items(): AgentItem[];
+  sales: SalesStore;
+  photo(draftId: string, index: number): Promise<{ data: string; mimeType: string }>;
+  activity(): Promise<unknown>;
+  ebayOrders(days: number): Promise<EbayOrderLine[]>;
+}
+
+type Args = Record<string, unknown>;
+
+const text = (args: Args, name: string): string => {
+  const value = args[name];
+  if (typeof value !== "string" || !value.trim()) throw new HttpError(400, `Give ${name}.`);
+  return value.trim();
+};
+const whole = (value: unknown, fallback: number, min: number, max: number, label: string): number => {
+  if (value === undefined) return fallback;
+  if (!Number.isInteger(value) || (value as number) < min || (value as number) > max) throw new HttpError(400, `${label} must be a whole number from ${min} to ${max}.`);
+  return value as number;
+};
+
+/** Where the app knows an item is up, other than `except`. */
+export function liveOn(row: DraftListRow, except?: string): { marketplace: string; url?: string }[] {
+  return row.markets.filter((m) => m.state === "published" && m.platform !== except)
+    .map(({ platform, url }) => ({ marketplace: platform, ...(url ? { url } : {}) }));
+}
+
+export function agentTools(app: AgentApp): Record<string, (args: Args) => Promise<unknown>> {
+  const itemOf = (args: Args): AgentItem => {
+    const id = text(args, "itemId");
+    const item = app.items().find((candidate) => candidate.draftId === id);
+    if (!item) throw new HttpError(404, "There is no item with that itemId. Use find_item or list_items.");
+    return item;
+  };
+  const soldInfo = (sale: Sale | null) => sale && { saleId: sale.id, marketplace: sale.marketplace, soldOn: sale.soldOn, price: sale.price };
+  const brief = (item: AgentItem) => ({
+    itemId: item.draftId, title: generalListing(item.draft).title || item.row.title, price: item.row.price,
+    brand: item.draft.attributes.brand, size: item.draft.attributes.size,
+    listedOn: liveOn(item.row), sold: soldInfo(app.sales.forItem(item.draftId)),
+  });
+  const findable = (item: AgentItem): Findable => {
+    const { brand, size, color, category, productName } = item.draft.attributes;
+    const listings = item.publishResults.flatMap((r) => [r.url, r.listingId]).filter((v): v is string => Boolean(v));
+    return {
+      itemId: item.draftId, price: item.row.price, listings,
+      titles: [...new Set([generalListing(item.draft).title, ...item.draft.listings.map((l) => l.title)].filter(Boolean))],
+      words: [productName, brand, size, color, category].filter((v): v is string => Boolean(v)),
+    };
+  };
+
+  return {
+    async list_items(args) {
+      const state = args.state ?? "all";
+      if (state !== "all" && state !== "sold" && state !== "unsold") throw new HttpError(400, "state must be all, sold or unsold.");
+      const limit = whole(args.limit, 50, 1, 200, "limit");
+      const rows = app.items().map(brief).filter((item) => state === "all" || (state === "sold") === Boolean(item.sold));
+      return { total: rows.length, items: rows.slice(0, limit) };
+    },
+    async get_item(args) {
+      const item = itemOf(args);
+      return {
+        ...brief(item), createdAt: item.row.createdAt, updatedAt: item.row.updatedAt, photoCount: item.photoCount,
+        listing: generalListing(item.draft),
+        details: itemFields(item.draft).map(({ name, label, value, source }) => ({ name, label, value, source })),
+        marketplaces: item.row.markets,
+      };
+    },
+    async get_photo(args) {
+      const item = itemOf(args);
+      if (!item.photoCount) throw new HttpError(404, "That item has no photos.");
+      const number = whole(args.number, 1, 1, item.photoCount, "number");
+      return { number, of: item.photoCount, ...await app.photo(item.draftId, number - 1) };
+    },
+    async find_item(args) {
+      const items = app.items();
+      const price = typeof args.price === "number" ? args.price : null;
+      const found = findItem(text(args, "query"), items.map(findable), price);
+      const byId = new Map(items.map((item) => [item.draftId, item]));
+      return {
+        certainItemId: found.certain,
+        matches: found.matches.map(({ itemId, score, reasons }) => ({ ...brief(byId.get(itemId)!), score, reasons })),
+      };
+    },
+    ebay_activity: async () => app.activity(),
+    async ebay_orders(args) {
+      const items = app.items();
+      const lines = await app.ebayOrders(whole(args.days, 7, 1, 90, "days"));
+      return {
+        orders: lines.map(({ listingId, sku, ...line }) => {
+          const hits = items.filter((item) => (listingId && item.publishResults.some((r) => r.platform === "ebay" && r.listingId === listingId)) || (sku && item.sku === sku));
+          const itemId = hits.length === 1 ? hits[0].draftId : null;
+          const recorded = app.sales.byOrder("ebay", line.orderNumber).find((sale) => !line.bundle || (itemId ? sale.draftId === itemId : sale.title === line.title));
+          return { ...line, listingId, itemId, recordedAsSaleId: recorded?.id ?? null };
+        }),
+      };
+    },
+    async record_sale(args) {
+      const item = args.itemId === undefined ? null : itemOf(args);
+      const origin = args.source;
+      if (origin !== "ebay" && origin !== "email" && origin !== "you") throw new HttpError(400, "source must be ebay, email or you.");
+      const { recorded, sale } = await app.sales.record({
+        draftId: item?.draftId ?? null, title: item ? brief(item).title : text(args, "title"),
+        marketplace: args.marketplace, orderNumber: args.orderNumber, price: args.price, fees: args.fees,
+        shipping: args.shipping, cost: args.cost, soldOn: args.soldOn, origin,
+        bundle: args.bundle === true, several: item?.several,
+      });
+      return { recorded, sale, stillListedOn: item && !item.several ? liveOn(item.row, sale.marketplace) : [] };
+    },
+    async update_sale(args) {
+      const { price, fees, shipping, cost, soldOn } = args;
+      return { sale: await app.sales.amend(text(args, "saleId"), { price, fees, shipping, cost, soldOn }) };
+    },
+    async undo_sale(args) {
+      return { sale: await app.sales.undo(text(args, "saleId")) };
+    },
+    async list_sales(args) {
+      if (args.marketplace !== undefined && !Object.hasOwn(SALE_MARKETS, String(args.marketplace))) throw new HttpError(400, "That is not a marketplace the app knows.");
+      return { sales: app.sales.list({ from: day(args.from), to: day(args.to), marketplace: args.marketplace as string | undefined, undone: args.includeUndone === true }) };
+    },
+    sales_summary: async (args) => app.sales.summary({ from: day(args.from), to: day(args.to) }),
+  };
+}
+
+const day = (value: unknown): string | undefined => (value === undefined ? undefined : saleDate(value, "from and to"));

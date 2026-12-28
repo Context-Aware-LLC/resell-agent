@@ -7,6 +7,8 @@ function basicAuth(): string {
 }
 
 const BASE_SCOPE = "https://api.ebay.com/oauth/api_scope";
+/** Reading orders. Asked for at sign-in, but never mixed into the publishing token: a sign-in from before it was added would then be refused. */
+export const ORDERS_SCOPE = "https://api.ebay.com/oauth/api_scope/sell.fulfillment.readonly";
 const appTokenCache = new Map<string, { token: string; exp: number }>();
 
 // App token (client credentials). Used for Browse / Taxonomy / Insights. No user login.
@@ -41,7 +43,7 @@ export function buildConsentUrl(): string {
     client_id: cfg.clientId,
     redirect_uri: cfg.redirectUri,
     response_type: "code",
-    scope: cfg.sellScopes.join(" "),
+    scope: [...cfg.sellScopes, ORDERS_SCOPE].join(" "),
   });
   return `${cfg.authBase}/oauth2/authorize?${p.toString()}`;
 }
@@ -69,7 +71,7 @@ export async function exchangeCode(code: string): Promise<{
   return res.json() as Promise<{ access_token: string; refresh_token: string; expires_in: number }>;
 }
 
-let userTokenCache: { key: string; token: string; exp: number } | null = null;
+const userTokenCache = new Map<string, { key: string; token: string; exp: number }>();
 
 // The GUI can switch eBay credentials at runtime.
 export function ebaySessionKey(): string {
@@ -77,19 +79,20 @@ export function ebaySessionKey(): string {
 }
 
 // User token (Sell APIs). Refreshed from the stored refresh token.
-export async function getUserToken(): Promise<string> {
+export async function getUserToken(scope: string = cfg.sellScopes.join(" ")): Promise<string> {
   if (!cfg.userRefreshToken) {
     throw new Error(
       "EBAY_USER_REFRESH_TOKEN not set. Run `npm run auth-url`, approve, then `npm run auth-exchange -- <code>`."
     );
   }
   const key = ebaySessionKey();
-  if (userTokenCache?.key === key && Date.now() < userTokenCache.exp) return userTokenCache.token;
+  const hit = userTokenCache.get(scope);
+  if (hit?.key === key && Date.now() < hit.exp) return hit.token;
 
   const body = new URLSearchParams({
     grant_type: "refresh_token",
     refresh_token: cfg.userRefreshToken,
-    scope: cfg.sellScopes.join(" "),
+    scope,
   });
   const res = await fetch(`${cfg.apiBase}${OAUTH_TOKEN_PATH}`, {
     method: "POST",
@@ -100,8 +103,14 @@ export async function getUserToken(): Promise<string> {
     },
     body,
   });
-  if (!res.ok) throw new Error(`user token refresh failed: ${res.status} ${await res.text()}`);
+  if (!res.ok) {
+    const reason = await res.text();
+    if (scope === ORDERS_SCOPE && reason.includes("invalid_scope")) {
+      throw new Error("eBay has not allowed this app to read orders yet. Sam needs to sign in to eBay again (README, \"Agents\").");
+    }
+    throw new Error(`user token refresh failed: ${res.status} ${reason}`);
+  }
   const j = (await res.json()) as { access_token: string; expires_in: number };
-  userTokenCache = { key, token: j.access_token, exp: Date.now() + (j.expires_in - 60) * 1000 };
-  return userTokenCache.token;
+  userTokenCache.set(scope, { key, token: j.access_token, exp: Date.now() + (j.expires_in - 60) * 1000 });
+  return j.access_token;
 }

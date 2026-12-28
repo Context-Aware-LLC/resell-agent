@@ -1,4 +1,5 @@
 import { API_PLATFORMS } from "./gui-validation.js";
+import { salesClientScript } from "./sales-client.js";
 import { prepClientScript } from "./prep-client.js";
 import { DESCRIPTION_LIMITS, PLATFORM_NAMES, type Platform } from "./types.js";
 
@@ -478,6 +479,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "  els.itemGeneral.innerHTML = generalHtml(data.general || { title: '', description: '' });",
     "  els.itemFields.innerHTML = (data.fields || []).map(itemFieldHtml).join('');",
     "  paintItemState(data);",
+    "  paintItemSale(data.sale);",
     "}",
     "function sameText(a, b) { var norm = function (v) { return String(v == null ? '' : v).replace(/\\r\\n/g, '\\n').trim(); }; return norm(a) === norm(b); }",
     "// Only what differs from the server's copy, so an untouched value keeps its source.",
@@ -850,7 +852,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "    var live = markets.filter(function (m) { return m.state === 'published'; });",
     "    var uncertain = markets.filter(function (m) { return m.state === 'unknown'; });",
     "    var photo = row.thumbnailUrl ? '<img class=\"item-photo\" src=\"' + escapeHtml(row.thumbnailUrl) + '\" alt=\"' + escapeHtml(row.title) + '\" loading=\"lazy\">' : '<div class=\"item-photo\">No photo</div>';",
-    "    return '<article class=\"item-card\">' + photo + '<div class=\"item-details\"><h3>' + escapeHtml(row.title) + '</h3><div class=\"market-chips\">' + (live.length ? live.map(marketChip).join('') : '<span class=\"muted\">No confirmed listings</span>') + '</div>' + (uncertain.length ? '<p class=\"muted\">Needs confirmation: ' + uncertain.map(function (m) { return escapeHtml(PLATFORM_LABELS[m.platform] || m.platform); }).join(', ') + '</p>' : '') + '<div class=\"item-activity\"></div><button type=\"button\" class=\"secondary small\" data-item-open=\"' + escapeHtml(row.draftId) + '\">View item</button></div></article>';",
+    "    return '<article class=\"item-card\">' + photo + '<div class=\"item-details\"><h3>' + escapeHtml(row.title) + '</h3><div class=\"market-chips\">' + (row.sale ? '<span class=\"chip\" data-kind=\"published\">Sold: ' + escapeHtml(SALE_MARKETS[row.sale.marketplace] || row.sale.marketplace) + '</span>' : '') + (live.length ? live.map(marketChip).join('') : '<span class=\"muted\">No confirmed listings</span>') + '</div>' + (uncertain.length ? '<p class=\"muted\">Needs confirmation: ' + uncertain.map(function (m) { return escapeHtml(PLATFORM_LABELS[m.platform] || m.platform); }).join(', ') + '</p>' : '') + '<div class=\"item-activity\"></div><button type=\"button\" class=\"secondary small\" data-item-open=\"' + escapeHtml(row.draftId) + '\">View item</button></div></article>';",
     "  }).join('');",
     "  grid.querySelectorAll('img').forEach(function (img) { img.addEventListener('error', function () { var blank = document.createElement('div'); blank.className = 'item-photo'; blank.textContent = 'Photo unavailable'; img.replaceWith(blank); }); });",
     "  itemActivityCards = Array.from(grid.querySelectorAll('.item-activity'), function (el, index) { return { element: el, row: rows[index] }; });",
@@ -983,6 +985,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "  try {",
     "    var response = await apiFetch('/api/draft/' + encodeURIComponent(draftId));",
     "    var payload = await responsePayload(response);",
+    "    if (response.ok && state.draftId === draftId && ((payload.sale || {}).id || '') !== itemSale.dataset.saleId) paintItemSale(payload.sale);",
     "    if (!response.ok || !idle() || !(payload.updatedAt > state.seenAt)) return;",
     "    state.draft = payload.draft;",
     "    state.unmapped = payload.unmapped || {};",
@@ -1073,6 +1076,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "updatePlatformModeNote();",
     "show(els.publishPanel, false);",
     prepClientScript(),
+    salesClientScript(),
     "showStep('pick');",
     "recoverDraft().finally(loadDrafts);",
   ];

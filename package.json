@@ -31,9 +31,11 @@
     "node": ">=22.0.0"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "fast-xml-parser": "^5.12.1",
     "playwright-core": "^1.62.1",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.5",
+    "zod": "^4.6.7"
   },
   "optionalDependencies": {
     "@huggingface/transformers": "^4.3.2",
