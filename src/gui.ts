@@ -20,7 +20,10 @@ import {
 } from "./publish.js";
 import { ensureAgentKey, LOCAL_PORT } from "./agent-link.js";
 import { agentTools, liveOn, type AgentItem } from "./agent-tools.js";
+import { draftFromListing, listingPhotos } from "./ebay/import.js";
+import { readLiveListing } from "./ebay/live.js";
 import { readEbayOrders } from "./ebay/orders.js";
+import { cfg } from "./config.js";
 import { openSales, SALE_MARKETS, type SalesStore } from "./sales.js";
 import { applyMark, CliError, settleFill, type MarkAction } from "./draft-file.js";
 import { appDataRoot, expectedHost, isExpectedPlatformUrl } from "./browser-automation.js";
@@ -1035,6 +1038,54 @@ async function buildItem(
   }
 }
 
+const importing = new Map<string, Promise<string>>();
+
+/** Saves an eBay listing made outside the app as an item, or onto one Sam already had. Changes nothing on eBay. */
+function importEbay(listingId: string, draftId?: string): Promise<string> {
+  const running = importing.get(listingId);
+  if (running) return running;
+  const work = saveListing(listingId, draftId).finally(() => importing.delete(listingId));
+  importing.set(listingId, work);
+  return work;
+}
+
+async function saveListing(listingId: string, existingId?: string): Promise<string> {
+  // No offer id: eBay lets the app update only listings the app made.
+  const result: PlatformPublishResult = {
+    platform: "ebay", status: "published", listingId, env: cfg.env === "production" ? "production" : "sandbox",
+    message: `Listing ${listingId} was made outside Resell Agent. Change it on eBay.`,
+  };
+  const live = await readLiveListing(listingId);
+  const now = new Date().toISOString();
+  if (existingId) {
+    const record = drafts.get(existingId);
+    if (!record) throw new HttpError(404, "That item was deleted.");
+    if (activePublishes.has(existingId)) throw new HttpError(409, "That item is being published. Wait for that to finish.");
+    record.publishResults = [...record.publishResults.filter((r) => r.platform !== "ebay"), result];
+    record.updatedAt = now;
+    await persistDraft(record);
+    return existingId;
+  }
+  const draft = draftFromListing(live);
+  const inputs = await listingPhotos(live.imageUrls.slice(0, GUI_MAX_PHOTO_COUNT));
+  const id = randomUUID();
+  const dir = await ensureDraftDir(id);
+  try {
+    const photos = await storePhotos(inputs, dir, 0);
+    const record: DraftRecord = {
+      draftId: id, draft, photos, photoPaths: photos.map((photo) => photo.path), createdAt: now, updatedAt: now, publishResults: [result],
+      ...(live.quantity > 1 ? { ebay: { ...defaultEbaySettings(bootState()), quantity: live.quantity } } : {}),
+    };
+    drafts.set(id, record);
+    await persistDraft(record);
+    return id;
+  } catch (error) {
+    drafts.delete(id);
+    await rm(dir, { recursive: true, force: true });
+    throw error;
+  }
+}
+
 /** The photos of a request: uploaded files, or ids of phone photos. */
 async function prepSources(req: IncomingMessage): Promise<PrepSource[]> {
   if (String(req.headers["content-type"] ?? "").toLowerCase().startsWith("multipart/form-data")) {
@@ -1823,7 +1874,7 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
   const openExtension = async (wanted = LOCAL_PORT): Promise<number> => {
     const runTool = toolRunner(await ensureAgentKey(), agentTools({
       items: () => draftListRows(drafts.values()).map((row) => agentItem(drafts.get(row.draftId)!)),
-      sales, photo: agentPhoto, activity: () => readItemActivity(drafts.values()), ebayOrders: readEbayOrders,
+      sales, photo: agentPhoto, activity: () => readItemActivity(drafts.values()), ebayOrders: readEbayOrders, importEbay,
     }));
     const bridge = createServer((request, response) => {
       const { port } = bridge.address() as AddressInfo;

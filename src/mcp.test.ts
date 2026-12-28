@@ -40,10 +40,30 @@ const belt = await item(2, "Coach Brown Belt", []);
 
 const realFetch = globalThis.fetch;
 let allowed = false;
+let photosDown = false;
+const photoUrls: string[] = [];
 const scopes: string[] = [];
 globalThis.fetch = async (input, options) => {
   const url = String(input);
+  if (url.startsWith("https://i.ebayimg.com/")) {
+    photoUrls.push(url);
+    return photosDown ? new Response("no", { status: 500 }) : new Response(new Uint8Array(image));
+  }
   if (!url.startsWith("https://api.sandbox.ebay.com/")) return realFetch(input, options);
+  if (url.endsWith("/ws/api.dll")) {
+    const body = String(options?.body);
+    if (body.includes("<GetMyeBaySellingRequest")) {
+      const rows = [["123456789012", "Coach Red Leather Tote"], ["200000000001", "Levi&apos;s 501 Jeans"], ["200000000002", "Coach Brown Belt Leather"]];
+      return new Response(`<GetMyeBaySellingResponse><Ack>Success</Ack><ActiveList><ItemArray>${rows.map(([id, title]) => `<Item><ItemID>${id}</ItemID><Title>${title}</Title><SellingStatus><CurrentPrice currencyID="USD">20.0</CurrentPrice></SellingStatus></Item>`).join("")}</ItemArray><PaginationResult><TotalNumberOfPages>1</TotalNumberOfPages></PaginationResult></ActiveList></GetMyeBaySellingResponse>`);
+    }
+    const id = /<ItemID>(\d+)</.exec(body)![1];
+    return new Response(`<GetItemResponse><Ack>Success</Ack><Item><ItemID>${id}</ItemID><Title>Levi&apos;s 501 Jeans</Title><StartPrice currencyID="USD">20.0</StartPrice><Quantity>3</Quantity><SellingStatus><QuantitySold>1</QuantitySold></SellingStatus>
+      <Description>&lt;p&gt;Blue &amp;amp; soft, men&amp;rsquo;s.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Size 32&lt;/li&gt;&lt;/ul&gt;</Description><ConditionID>3000</ConditionID>
+      <PrimaryCategory><CategoryID>11483</CategoryID><CategoryName>Clothing, Shoes &amp; Accessories:Men:Jeans</CategoryName></PrimaryCategory>
+      <ItemSpecifics><NameValueList><Name>Brand</Name><Value>Levi&apos;s</Value></NameValueList><NameValueList><Name>Size</Name><Value>32</Value></NameValueList></ItemSpecifics>
+      <PictureDetails><PictureURL>https://i.ebayimg.com/00/s/a/z/one/$_1.JPG?set_id=1</PictureURL><PictureURL>https://i.ebayimg.com/00/s/a/z/two/$_1.JPG?set_id=1</PictureURL></PictureDetails>
+      <ShippingPackageDetails><WeightMajor>1</WeightMajor><WeightMinor>8</WeightMinor></ShippingPackageDetails></Item></GetItemResponse>`);
+  }
   if (url.endsWith("/oauth2/token")) {
     const scope = new URLSearchParams(String(options?.body)).get("scope")!;
     scopes.push(scope);
@@ -89,7 +109,7 @@ try {
     return result.content[0].type === "text" ? JSON.parse(result.content[0].text) : result.content[0];
   };
   const names = (await client.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ["ebay_activity", "ebay_orders", "find_item", "get_item", "get_photo", "list_items", "list_sales", "record_sale", "sales_summary", "undo_sale", "update_sale"]);
+  assert.deepEqual(names, ["ebay_activity", "ebay_missing", "ebay_orders", "find_item", "get_item", "get_photo", "import_ebay", "list_items", "list_sales", "record_sale", "sales_summary", "undo_sale", "update_sale"]);
 
   assert.equal((await run("list_items")).total, 2);
   assert.equal((await run("get_item", { itemId: tote })).listing.title, "Coach Red Leather Tote");
@@ -127,6 +147,30 @@ try {
   const publish = await fetch(`${gui.url}/api/publish`, { method: "POST", headers: { cookie, "Content-Type": "application/json" }, body: JSON.stringify({ draftId: tote, platforms: ["ebay"] }) });
   assert.equal(publish.status, 409);
   assert.match((await publish.json() as { error: string }).error, /recorded as sold on eBay/);
+
+  // Listings made outside the app: found, brought in whole, or attached to the item they already are. Once each.
+  const missing = async () => (await run("ebay_missing")).missing;
+  const found = await missing();
+  assert.deepEqual(found.map((l: any) => [l.listingId, l.maybeItems.map((m: any) => m.itemId)]), [["200000000001", []], ["200000000002", [belt]]]);
+  photosDown = true;
+  await assert.rejects(run("import_ebay", { listingId: "200000000001" }), /did not return a photo/);
+  photosDown = false;
+  assert.equal((await run("list_items")).total, 2, "a failed import leaves nothing behind");
+  const jeans = await run("import_ebay", { listingId: "200000000001" });
+  assert.equal(jeans.imported, true);
+  assert.equal((await run("import_ebay", { listingId: "200000000001" })).imported, false);
+  const saved = await run("get_item", { itemId: jeans.item.itemId });
+  assert.deepEqual(saved.listing, { title: "Levi's 501 Jeans", description: "Blue & soft, men’s.\n\n- Size 32" });
+  assert.deepEqual([saved.price, saved.brand, saved.size, saved.photoCount], [20, "Levi's", "32", 2]);
+  assert.equal(saved.details.find((d: any) => d.name === "weight").value, "1.5");
+  assert.match(photoUrls.at(-1)!, /\$_57\.JPG/);
+  const onDisk = JSON.parse(readFileSync(join(data, jeans.item.itemId, "draft.json"), "utf8"));
+  assert.deepEqual([onDisk.publishResults[0].env, onDisk.publishResults[0].offerId, onDisk.ebay.quantity], ["sandbox", undefined, 2]);
+  await assert.rejects(run("import_ebay", { listingId: "200000000002", itemId: tote }), /already has an eBay listing/);
+  await assert.rejects(run("import_ebay", { listingId: "999" }), /not one of Sam's active/);
+  const linked = await run("import_ebay", { listingId: "200000000002", itemId: belt });
+  assert.deepEqual([linked.item.itemId, linked.item.title, linked.item.listedOn], [belt, "Coach Brown Belt", [{ marketplace: "ebay" }].map((m) => ({ ...m, url: "https://sandbox.ebay.com/itm/200000000002" }))]);
+  assert.deepEqual(await missing(), []);
 
   let chrome: string | null = null;
   try { chrome = findChrome(); } catch { console.log("SKIP mcp.test browser half: no installed Chrome."); }

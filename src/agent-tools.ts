@@ -1,5 +1,6 @@
 // What an agent can do in the app, as plain functions. src/mcp.ts describes them to agents and passes calls here.
 // All of it is about records on this computer: nothing here posts, changes or ends a listing.
+import { activeListings } from "./ebay/live.js";
 import type { DraftListRow } from "./gui-drafts.js";
 import type { EbayOrderLine } from "./ebay/orders.js";
 import { findItem, type Findable } from "./find-item.js";
@@ -27,6 +28,8 @@ export interface AgentApp {
   photo(draftId: string, index: number): Promise<{ data: string; mimeType: string }>;
   activity(): Promise<unknown>;
   ebayOrders(days: number): Promise<EbayOrderLine[]>;
+  /** Saves a listing made outside the app as a new item, or onto `draftId`. Gives the item's id. */
+  importEbay(listingId: string, draftId?: string): Promise<string>;
 }
 
 type Args = Record<string, unknown>;
@@ -71,7 +74,36 @@ export function agentTools(app: AgentApp): Record<string, (args: Args) => Promis
     };
   };
 
+  const listedAs = (listingId: string) => app.items().find((item) => item.publishResults.some((r) => r.platform === "ebay" && r.listingId === listingId));
+
   return {
+    async ebay_missing() {
+      const listings = await activeListings();
+      const live = new Set(listings.map((l) => l.listingId));
+      // An item whose own eBay listing is up is some other thing, however alike the titles are.
+      const free = app.items().filter((item) => !item.publishResults.some((r) => r.platform === "ebay" && r.listingId && live.has(r.listingId)));
+      return {
+        active: listings.length,
+        missing: listings.filter((l) => !listedAs(l.listingId)).map((l) => ({
+          ...l, maybeItems: findItem(l.title, free.map(findable), l.price).matches.slice(0, 3).map(({ itemId, score, reasons }) => ({
+            itemId, title: brief(free.find((item) => item.draftId === itemId)!).title, score, reasons,
+          })),
+        })),
+      };
+    },
+    async import_ebay(args) {
+      const listingId = text(args, "listingId");
+      const target = args.itemId === undefined ? undefined : itemOf(args);
+      const known = listedAs(listingId);
+      if (known) return { imported: false, item: brief(known) };
+      const live = new Set((await activeListings()).map((l) => l.listingId));
+      if (!live.has(listingId)) throw new HttpError(404, "That is not one of Sam's active eBay listings.");
+      const prior = target?.publishResults.find((r) => r.platform === "ebay" && r.status !== "skipped" && r.status !== "error" && r.status !== "not_posted");
+      if (prior && (!prior.listingId || live.has(prior.listingId))) throw new HttpError(409, "That item already has an eBay listing.");
+      if (target && app.sales.forItem(target.draftId)) throw new HttpError(409, "That item is recorded as sold.");
+      const draftId = await app.importEbay(listingId, target?.draftId);
+      return { imported: true, item: brief(app.items().find((item) => item.draftId === draftId)!) };
+    },
     async list_items(args) {
       const state = args.state ?? "all";
       if (state !== "all" && state !== "sold" && state !== "unsold") throw new HttpError(400, "state must be all, sold or unsold.");

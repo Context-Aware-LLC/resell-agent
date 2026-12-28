@@ -9,6 +9,11 @@ export interface LiveListing {
   /** The regular price, not a temporary sale price. */
   price?: number;
   categoryId?: string;
+  /** The whole path, parts joined by ":". */
+  categoryName?: string;
+  conditionId?: string;
+  /** Copies still for sale. */
+  quantity: number;
   specifics?: Record<string, string[]>;
   weightLb?: number;
   imageUrls: string[];
@@ -20,7 +25,7 @@ export interface LiveListing {
 const parser = new XMLParser({
   parseTagValue: false,
   removeNSPrefix: true,
-  isArray: (name) => ["NameValueList", "Value", "PictureURL", "Errors"].includes(name),
+  isArray: (name) => ["NameValueList", "Value", "PictureURL", "Item"].includes(name),
 });
 
 // eBay writes amounts and weights as <Tag unit="...">1</Tag>.
@@ -29,27 +34,49 @@ const text = (node: any): string | undefined => {
   return value === undefined || value === "" ? undefined : String(value);
 };
 
-/** Reads the listing itself. The Inventory API can't: it returns what it was last sent, not edits made on eBay. */
-export async function readLiveListing(listingId: string): Promise<LiveListing> {
-  if (!/^\d+$/.test(listingId)) throw new Error("Invalid eBay listing ID");
+/** One Trading API read. Undefined when eBay refuses or can't be read. */
+async function tradingRead(call: "GetItem" | "GetMyeBaySelling", fields: string): Promise<any> {
   const response = await fetch(`${cfg.apiBase}/ws/api.dll`, {
     method: "POST",
     redirect: "error",
     signal: AbortSignal.timeout(20_000),
     headers: {
       "Content-Type": "text/xml; charset=utf-8",
-      "X-EBAY-API-CALL-NAME": "GetItem",
+      "X-EBAY-API-CALL-NAME": call,
       "X-EBAY-API-SITEID": "0",
       "X-EBAY-API-COMPATIBILITY-LEVEL": "1489",
       "X-EBAY-API-IAF-TOKEN": await getUserToken(),
     },
-    body: `<?xml version="1.0" encoding="utf-8"?><GetItemRequest xmlns="urn:ebay:apis:eBLBaseComponents"><ItemID>${listingId}</ItemID>` +
-      "<DetailLevel>ReturnAll</DetailLevel><IncludeItemSpecifics>true</IncludeItemSpecifics></GetItemRequest>",
+    body: `<?xml version="1.0" encoding="utf-8"?><${call}Request xmlns="urn:ebay:apis:eBLBaseComponents">${fields}</${call}Request>`,
   });
-  const result = response.ok ? parser.parse(await response.text()).GetItemResponse : undefined;
-  const item = result?.Item;
+  const result = response.ok ? parser.parse(await response.text())[`${call}Response`] : undefined;
+  return result?.Ack === "Success" || result?.Ack === "Warning" ? result : undefined;
+}
+
+/** Every listing for sale now, however it was made. */
+export async function activeListings(): Promise<{ listingId: string; title: string; price: number | null }[]> {
+  const found: { listingId: string; title: string; price: number | null }[] = [];
+  for (let page = 1, pages = 1; page <= pages; page++) {
+    const result = await tradingRead("GetMyeBaySelling",
+      `<ActiveList><Include>true</Include><Pagination><EntriesPerPage>200</EntriesPerPage><PageNumber>${page}</PageNumber></Pagination></ActiveList>`);
+    if (!result) throw new Error("Could not read your eBay listings. Try again.");
+    pages = Number(result.ActiveList?.PaginationResult?.TotalNumberOfPages) || 1;
+    for (const item of result.ActiveList?.ItemArray?.Item ?? []) {
+      const price = Number(text(item.SellingStatus?.CurrentPrice) ?? text(item.BuyItNowPrice) ?? NaN);
+      found.push({ listingId: String(item.ItemID), title: text(item.Title) ?? "", price: Number.isFinite(price) ? price : null });
+    }
+  }
+  return found;
+}
+
+/** Reads the listing itself. The Inventory API can't: it returns what it was last sent, not edits made on eBay. */
+export async function readLiveListing(listingId: string): Promise<LiveListing> {
+  if (!/^\d+$/.test(listingId)) throw new Error("Invalid eBay listing ID");
+  const result = await tradingRead("GetItem",
+    `<ItemID>${listingId}</ItemID><DetailLevel>ReturnAll</DetailLevel><IncludeItemSpecifics>true</IncludeItemSpecifics>`);
+  const item = result?.Item?.[0];
   // Without the live values an update could undo edits made on eBay, so there is no falling back.
-  if ((result?.Ack !== "Success" && result?.Ack !== "Warning") || text(item?.ItemID) !== listingId) {
+  if (text(item?.ItemID) !== listingId) {
     throw new Error("Could not read the live eBay listing, so nothing was changed. Try again.");
   }
   const amount = (node: any) => (text(node) === undefined ? undefined : Number(text(node)));
@@ -64,6 +91,9 @@ export async function readLiveListing(listingId: string): Promise<LiveListing> {
     description: text(item.Description),
     price: amount(item.SellingStatus?.PromotionalSaleDetails?.OriginalPrice) ?? amount(item.StartPrice),
     categoryId: text(item.PrimaryCategory?.CategoryID),
+    categoryName: text(item.PrimaryCategory?.CategoryName),
+    conditionId: text(item.ConditionID),
+    quantity: (amount(item.Quantity) ?? 1) - (amount(item.SellingStatus?.QuantitySold) ?? 0),
     specifics: specifics.length ? Object.fromEntries(specifics) : undefined,
     weightLb: pounds || undefined,
     imageUrls: (item.PictureDetails?.PictureURL ?? []).map(String),

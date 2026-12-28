@@ -376,6 +376,9 @@ claude mcp add --scope user resell-agent -- node <this folder>/dist/mcp.js
 codex mcp add resell-agent -- node <this folder>/dist/mcp.js
 ```
 
+An agent can also bring in eBay listings made outside the app: `ebay_missing` lists them, and `import_ebay` saves one as an item with its
+text, price and photos, or attaches it to an item already here. Those listings can only be changed on eBay.
+
 Reading eBay orders needs one more eBay sign-in, because an older sign-in did not ask for it: `npm run auth-url`, approve, then
 `npm run auth-exchange -- <code>`, and replace `EBAY_USER_REFRESH_TOKEN` in `.env`. Publishing works either way.
 
