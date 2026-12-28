@@ -1,5 +1,5 @@
 // The page's side of tags: the editor on each item, and the tag filter and sorting on Items and Drafts.
-import { MAX_TAG_LENGTH } from "./tags.js";
+import { MAX_TAG_LENGTH, PRESET_TAGS } from "./tags.js";
 
 export const TAGS_CSS = `
     .tag-editor, .tag-filters { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
@@ -17,20 +17,26 @@ export const TAGS_CSS = `
 
 export const sortSelect = (id: string): string =>
   `<label class="sort-by">Sort<select id="${id}"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="title">Title A to Z</option>` +
-  `<option value="low">Price, low to high</option><option value="high">Price, high to low</option><option value="tag">Tag A to Z</option></select></label>`;
+  `<option value="low">Price, low to high</option><option value="high">Price, high to low</option><option value="tag">Tags</option></select></label>`;
 
 // No backslashes or template marks below: it is pasted into the page as it stands.
 export const TAGS_SCRIPT = `
 var TAG_MAX = ${MAX_TAG_LENGTH};
+var PRESET_TAGS = ${JSON.stringify(PRESET_TAGS)};
 function tagKey(tag) { return tag.toLowerCase(); }
+var PRESET_KEYS = PRESET_TAGS.map(tagKey);
+function compareTags(a, b) {
+  var x = PRESET_KEYS.indexOf(tagKey(a)), y = PRESET_KEYS.indexOf(tagKey(b));
+  return (x < 0 ? PRESET_KEYS.length : x) - (y < 0 ? PRESET_KEYS.length : y) || a.localeCompare(b);
+}
 function rowTags(row) { return Array.isArray(row.tags) ? row.tags : []; }
 function knownTags(rows) {
   var found = new Map();
   rows.forEach(function (row) { rowTags(row).forEach(function (tag) { if (!found.has(tagKey(tag))) found.set(tagKey(tag), tag); }); });
-  return Array.from(found.values()).sort(function (a, b) { return a.localeCompare(b); });
+  return Array.from(found.values()).sort(compareTags);
 }
 function offerTags(tags) {
-  document.getElementById('all-tags').innerHTML = tags.map(function (tag) { return '<option value="' + escapeHtml(tag) + '"></option>'; }).join('');
+  document.getElementById('all-tags').innerHTML = PRESET_TAGS.concat(tags.filter(function (tag) { return PRESET_KEYS.indexOf(tagKey(tag)) === -1; })).map(function (tag) { return '<option value="' + escapeHtml(tag) + '"></option>'; }).join('');
 }
 function tagEditor(draftId, tags) {
   return '<div class="tag-editor" data-tag-item="' + escapeHtml(draftId) + '">' + tags.map(function (tag) {
@@ -121,7 +127,9 @@ function sortRows(rows, how) {
     high: function (a, b) { return priced(b) - priced(a) || b.price - a.price; },
     tag: function (a, b) {
       var x = rowTags(a), y = rowTags(b);
-      return Boolean(y.length) - Boolean(x.length) || x.join(', ').localeCompare(y.join(', ')) || title(a, b);
+      if (!x.length || !y.length) return y.length - x.length || title(a, b);
+      for (var i = 0; i < x.length && i < y.length; i++) { var order = compareTags(x[i], y[i]); if (order) return order; }
+      return x.length - y.length || title(a, b);
     }
   };
   return rows.slice().sort(ways[how] || ways.new);

@@ -9,6 +9,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { LOCAL_PORT, readAgentKey } from "./agent-link.js";
+import { PRESET_TAGS } from "./tags.js";
 import { SALE_MARKETS, type SaleMarket } from "./sales.js";
 
 const port = Number(process.env.RESELL_AGENT_PORT) || LOCAL_PORT;
@@ -115,7 +116,8 @@ tool("find_item",
   "Finds the item a sale email or listing is about. certainItemId is set only for the same listing link or eBay number, or the exact same title on one item. Otherwise the matches are only suggestions for Sam.",
   { query: z.string().describe("A listing link, an eBay item number, or the title as the marketplace wrote it"), price: dollars.optional().describe("The sale price, shown as a reason when it matches") }, reads);
 tool("set_tags",
-  "Adds or removes Sam's own tags on items; the rest of their tags stay. Tags are for filtering inside the app, and no marketplace sees them. Reuse tags already in use where they fit.",
+  "Adds or removes Sam's own tags on items; the rest of their tags stay. Tags are for filtering inside the app, and no marketplace sees them. They are a category path said in flat tags, broadest first: Men, Footwear, Boots, or Item, Electronic, Mouse. Start with one of " +
+  `these where it fits (${PRESET_TAGS.join(", ")}), then narrower ones as needed, reusing any already in use.`,
   { itemIds: z.array(itemId).min(1).max(200), add: z.array(z.string()).optional(), remove: z.array(z.string()).optional() }, writes);
 tool("ebay_activity", "Watchers and open offers on the live eBay listings.", {}, { ...reads, openWorldHint: true });
 tool("ebay_orders",

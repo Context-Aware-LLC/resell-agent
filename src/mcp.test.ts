@@ -184,6 +184,10 @@ try {
   await assert.rejects(run("set_tags", { itemIds: [tote], add: ["x".repeat(31)] }), /at most 30/);
   assert.deepEqual(JSON.parse(readFileSync(join(data, tote, "draft.json"), "utf8")).tags, ["Bags", "Leather"]);
 
+  // Broad tags come first and keep their spelling.
+  assert.deepEqual((await run("set_tags", { itemIds: [belt], add: ["belts", "accessory", "MEN"] })).items[0].tags, ["Men", "Accessory", "belts", "Leather"]);
+  await run("set_tags", { itemIds: [belt], remove: ["belts", "Accessory", "Men"] });
+
   let chrome: string | null = null;
   try { chrome = findChrome(); } catch { console.log("SKIP mcp.test browser half: no installed Chrome."); }
   if (chrome) await inBrowser(chrome, run);
@@ -219,6 +223,8 @@ async function inBrowser(executablePath: string, run: (name: string, args?: Reco
     assert.match(await page.innerText("#items-count"), /^1 of 3 items$/);
     await pick("No tags");
     assert.deepEqual(await titles(), ["Levi's 501 Jeans"]);
+    const offered = await page.locator("#all-tags option").evaluateAll((all: { value: string }[]) => all.map((o) => o.value));
+    assert.deepEqual([offered[0], offered.includes("Footwear"), offered.at(-1)], ["Men", true, "Leather"]);
     const add = page.locator("#items-grid [data-tag-add]");
     await add.fill("<b>Denim");
     await add.press("Enter");

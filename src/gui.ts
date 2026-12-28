@@ -41,7 +41,7 @@ import {
   GUI_MAX_IMAGE_PIXELS, GUI_MAX_PHOTO_COUNT, GUI_MAX_TOTAL_PHOTO_BYTES, HttpError, storePhotos, type UploadedPhoto,
 } from "./photo-store.js";
 import { renderPanel } from "./panel.js";
-import { allTags, cleanTags } from "./tags.js";
+import { allTags, cleanTags, compareTags } from "./tags.js";
 import { sortSelect, TAGS_CSS } from "./tags-client.js";
 import { createPrepStore, isCropRatio, type CropRatio, type PrepSource, type PrepStore } from "./prep.js";
 import { INBOX_HTML, PREP_CSS, PREPARE_HTML } from "./prep-client.js";
@@ -818,7 +818,7 @@ async function loadDraftRecords(): Promise<void> {
         guiSkuPrefix: metadata.guiSkuPrefix,
         ...(Array.isArray(metadata.ebayPhotos) ? { ebayPhotos: metadata.ebayPhotos } : {}),
         ...(isCropRatio(metadata.cropRatio) ? { cropRatio: metadata.cropRatio } : {}),
-        ...(Array.isArray(metadata.tags) ? { tags: metadata.tags.filter((tag) => typeof tag === "string") } : {}),
+        ...(Array.isArray(metadata.tags) ? { tags: metadata.tags.filter((tag) => typeof tag === "string").sort(compareTags) } : {}),
       };
       const present: UploadedPhoto[] = [];
       for (const photo of record.photos) {
