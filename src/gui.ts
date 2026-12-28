@@ -566,7 +566,7 @@ ${PREP_CSS}${TAGS_CSS}
       </div>
       <section class="card">
         <h3>Tags</h3>
-        <p class="muted">Your own labels, for filtering and sorting. No marketplace sees them.</p>
+        <p class="muted">For filtering and sorting here. In Vendoo they can fill both Labels and Tags, and buyers can see Vendoo's Tags.</p>
         <div id="item-tags"></div>
       </section>
       <section class="card">
@@ -1168,6 +1168,7 @@ async function handleDraftEdit(req: IncomingMessage, draftId: string, res: Serve
     }
   }
   const ebay = body.ebay === undefined ? undefined : normalizedEbaySettings(body.ebay);
+  if (body.tags !== undefined) await setTags(record, body.tags);
   record.draft = merged;
   if (ebay !== undefined) record.ebay = ebay;
   record.updatedAt = new Date().toISOString();
@@ -1512,7 +1513,7 @@ function handlePanel(draftId: string, res: ServerResponse): void {
     return;
   }
   const { photos } = serializedRecord(record) as { photos: { url: string }[] };
-  const page = renderPanel({ draftId, general: generalListing(record.draft), fields: itemFields(record.draft), photos });
+  const page = renderPanel({ draftId, general: generalListing(record.draft), fields: itemFields(record.draft), tags: record.tags, photos });
   sendText(res, 200, page, "text/html; charset=utf-8", { "Content-Security-Policy": PAGE_CSP });
 }
 
@@ -1701,7 +1702,7 @@ async function handleExtension(req: IncomingMessage, res: ServerResponse, port: 
   if (!record) throw new HttpError(404, "That item was deleted.");
   if (parts.length === 2 && req.method === "GET") {
     sendJson(res, 200, {
-      draftId: record.draftId, general: generalListing(record.draft), fields: itemFields(record.draft),
+      draftId: record.draftId, general: generalListing(record.draft), fields: itemFields(record.draft), tags: record.tags ?? [],
       photos: record.photos.map((photo) => basename(photo.path)),
     });
   } else if (parts.length === 2 && req.method === "PATCH") await handleDraftEdit(req, record.draftId, res);

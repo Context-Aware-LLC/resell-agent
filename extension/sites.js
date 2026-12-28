@@ -17,6 +17,8 @@ export const SITES = [
       flaws: ["flaws", "condition notes", "condition description"],
       measurements: ["measurements"],
       weight: ["package weight", "shipping weight", "weight"],
+      labels: ["labels", "label", "add labels", "add label", "select labels"],
+      tags: ["tags", "tag", "add tags", "add tag", "select tags"],
       retail: ["original price", "original retail price", "retail price", "msrp"],
     },
     words: {

@@ -1005,6 +1005,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "    state.draft = payload.draft;",
     "    state.unmapped = payload.unmapped || {};",
     "    paintItemState(payload);",
+    "    paintItemTags(payload);",
     "    renderCards(payload);",
     "    itemChannel.postMessage(draftId);",
     "  } catch (_) {}",

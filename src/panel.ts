@@ -7,6 +7,7 @@ export interface PanelItem {
   draftId: string;
   general: GeneralListing;
   fields: ItemField[];
+  tags?: string[];
   photos: { url: string }[];
 }
 
@@ -21,7 +22,7 @@ const CONDITION_WORDS: Record<string, string> = { NWT: "New with tags", "like-ne
 const FIRST = ["price", "brand", "category"];
 
 /** What there is to copy, in the order most sell forms ask for it, and the labels of what is blank. */
-export function panelRows(general: GeneralListing, fields: ItemField[]): { rows: PanelRow[]; blank: string[] } {
+export function panelRows(general: GeneralListing, fields: ItemField[], tags: string[] = []): { rows: PanelRow[]; blank: string[] } {
   const rank = (name: string) => (FIRST.includes(name) ? FIRST.indexOf(name) : FIRST.length);
   const all: PanelRow[] = [
     { name: "title", label: "Title", value: general.title, source: null },
@@ -30,6 +31,8 @@ export function panelRows(general: GeneralListing, fields: ItemField[]): { rows:
       ...field,
       value: field.name === "condition" ? (CONDITION_WORDS[field.value] ?? field.value) : field.value,
     })),
+    // Vendoo has both, and they take the same words.
+    { name: "tags", label: "Labels and tags", value: tags.join(", "), source: null },
   ];
   return { rows: all.filter((row) => row.value), blank: all.filter((row) => !row.value).map((row) => row.label) };
 }
@@ -38,7 +41,7 @@ const escapeHtml = (value: string): string =>
   value.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
 export function renderPanel(item: PanelItem): string {
-  const { rows, blank } = panelRows(item.general, item.fields);
+  const { rows, blank } = panelRows(item.general, item.fields, item.tags);
   const rowHtml = rows.map((row) => `
     <button type="button" class="row" data-copy="${escapeHtml(row.name)}" data-value="${escapeHtml(row.value)}">
       <span class="label">${escapeHtml(row.label)}${row.source === "guessed" ? ' <em>guessed</em>' : ""}</span>

@@ -2,7 +2,7 @@
 // except to open a dropdown and choose from it. Chrome copies the function in, so it may use nothing outside itself.
 
 /**
- * job.do: "fill" (labels, value, choices, useClicked), "addPhoto" (photo), "dropPhotos" (forget the ones sent), "putPhotos", or "names".
+ * job.do: "fill" (labels, value, choices, useClicked, and `each` for a field that takes several values), "addPhoto" (photo), "dropPhotos" (forget the ones sent), "putPhotos", or "names".
  * Answers { ok, message }, and for "names" the field names on the page, without what is typed in them.
  */
 export async function onPage(job) {
@@ -95,6 +95,39 @@ export async function onPage(job) {
     return { ok: false, message: "No option matches exactly. Pick it on the page." };
   }
 
+  /** A field that holds several values, like labels: each is picked from its list, or made when the list offers to. */
+  async function pickEach(el, values) {
+    const listed = () => [...(document.getElementById(el.getAttribute("aria-controls") ?? "") ?? document).querySelectorAll('[role="option"]')].filter((o) => shown(o) && usable(o));
+    const makes = (text, want) => new RegExp(`^(create|add|new)( new)?( label| tag)?:? ?["'“]?${want.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'”]?$`).test(text);
+    // The box around the field that holds no other field: a label already there shows in it as text.
+    let box = el;
+    while (box.parentElement && box.parentElement !== document.body && fieldsIn(box.parentElement).length <= 1) box = box.parentElement;
+    const has = (want) => [...box.querySelectorAll("*")].some((node) => !node.closest('[role="option"], [role="listbox"], select') && node.children.length <= 1 && plain(node.innerText).replace(/\s*[×✕x]$/, "") === want);
+    const input = el instanceof HTMLInputElement ? el : el.querySelector("input");
+    const left = [];
+    for (const value of values) {
+      const want = plain(value);
+      if (has(want)) continue;
+      (input ?? el).focus();
+      if (el.getAttribute("aria-expanded") !== "true") press(el);
+      if (input && !input.readOnly) type(input, value);
+      let option;
+      for (let tries = 0; tries < 20 && !option; tries++) {
+        await wait(100);
+        const options = listed();
+        option = options.find((o) => plain(o.innerText) === want)
+          // Making one waits a moment longer, in case the label itself is still loading.
+          ?? (tries > 7 ? options.find((o) => makes(plain(o.innerText), want)) : undefined);
+      }
+      // A ticked one in a list of ticks would be taken off by a press.
+      if (option && option.getAttribute("aria-selected") !== "true" && option.getAttribute("aria-checked") !== "true") press(option);
+      if (!option) left.push(value);
+      await wait(150);
+      if (input && !input.readOnly && input.value) type(input, "");
+    }
+    return left.length ? { ok: false, message: `Not offered by the page: ${left.join(", ")}. Add ${left.length === 1 ? "it" : "them"} there.` } : { ok: true };
+  }
+
   if (job.do === "names") return { ok: true, names: fieldsIn(document).map((el) => `${el.tagName.toLowerCase()}${isPicker(el) ? " (picker)" : ""}: ${namesOf(el).join(" | ") || "no name"}`).concat([...document.querySelectorAll('input[type="file"]')].map((el) => `file: accept=${el.accept || "any"}${el.multiple ? ", several" : ""}`)) };
 
   if (job.do === "dropPhotos") { globalThis.resellPhotos = []; return { ok: true }; }
@@ -127,10 +160,11 @@ export async function onPage(job) {
     if (!el) return { ok: false, missing: true, message: "Did not find this field on the page." };
   }
   mark(el);
+  if (job.each && !(el instanceof HTMLSelectElement) && isPicker(el)) return pickEach(el, job.each);
   if (el instanceof HTMLSelectElement || isPicker(el)) return pick(el, job.choices ?? [job.value]);
   if (el.maxLength > 0 && job.value.length > el.maxLength) return { ok: false, message: `Too long: ${job.value.length} characters, and the page takes ${el.maxLength}. Shorten it here first.` };
   type(el, job.value);
   await wait(150);
   if (!(el.isContentEditable ? el.innerText : el.value).trim()) return { ok: false, message: "The page did not keep it. Paste it instead." };
-  return { ok: true };
+  return job.each ? { ok: false, message: "Typed in, but the page may want them one at a time. Check them there." } : { ok: true };
 }

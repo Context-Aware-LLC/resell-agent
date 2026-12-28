@@ -1,4 +1,4 @@
-// Sam's own labels on items, for filtering and sorting. They stay on this computer: no marketplace sees them.
+// Sam's own tags on items, for filtering and sorting. He also fills them into Vendoo's private Labels and public Tags.
 export const MAX_TAGS = 20;
 export const MAX_TAG_LENGTH = 30;
 

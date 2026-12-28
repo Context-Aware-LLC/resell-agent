@@ -5,7 +5,9 @@ import { SITES } from "./sites.js";
 
 const APP = "http://127.0.0.1:47615";
 const LOOK_MS = 3000;
-const ORDER = ["title", "description", "price", "brand", "category", "condition", "size", "color"];
+const ORDER = ["title", "description", "price", "brand", "category", "condition", "size", "color", "labels", "tags"];
+/** Both are the app's tags: Vendoo keeps private labels and public tags apart. */
+const TAG_ROWS = ["labels", "tags"];
 const CONDITIONS = { NWT: "New with tags", "like-new": "Like new", good: "Good", fair: "Fair" };
 const $ = (id) => document.getElementById(id);
 
@@ -55,6 +57,8 @@ async function withPage(work) {
 const rowsOf = (data) => [
   { name: "title", label: "Title", value: data.general.title },
   { name: "description", label: "Description", value: data.general.description },
+  { name: "labels", label: "Labels", value: (data.tags ?? []).join(", ") },
+  { name: "tags", label: "Tags (public)", value: (data.tags ?? []).join(", ") },
   ...data.fields,
 ].sort((a, b) => (ORDER.indexOf(a.name) + 1 || 99) - (ORDER.indexOf(b.name) + 1 || 99));
 
@@ -91,15 +95,17 @@ function rowEl(row) {
   async function save() {
     if (input.value.trim() === saved.trim()) return;
     const value = input.value.trim();
-    const change = row.name === "title" || row.name === "description" ? { general: { [row.name]: value } } : { fields: { [row.name]: value } };
-    await app(`/item/${item.draftId}`, { method: "PATCH", body: JSON.stringify({ item: change }) });
-    saved = value;
+    const change = TAG_ROWS.includes(row.name) ? null : row.name === "title" || row.name === "description" ? { general: { [row.name]: value } } : { fields: { [row.name]: value } };
+    const answer = await app(`/item/${item.draftId}`, { method: "PATCH", body: JSON.stringify(change ? { item: change } : { tags: value.split(",") }) });
+    // Tags come back tidied and in order.
+    if (!change) input.value = (await answer.json()).tags.join(", ");
+    saved = change ? value : input.value;
   }
   async function send(useClicked) {
     try {
       await save();
       const value = input.value.trim();
-      const answer = await withPage(({ tab, site }) => run(tab, { do: "fill", labels: site.labels[row.name] ?? [], value, choices: site.words[row.name]?.[value] ?? [value], useClicked }));
+      const answer = await withPage(({ tab, site }) => run(tab, { do: "fill", labels: site.labels[row.name] ?? [], value, choices: site.words[row.name]?.[value] ?? [value], useClicked, ...(TAG_ROWS.includes(row.name) ? { each: value.split(", ") } : {}) }));
       if (answer.ok) filled.set(key, value);
       note.textContent = answer.message ?? "";
       help.hidden = answer.ok;

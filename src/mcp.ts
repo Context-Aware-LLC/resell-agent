@@ -116,7 +116,7 @@ tool("find_item",
   "Finds the item a sale email or listing is about. certainItemId is set only for the same listing link or eBay number, or the exact same title on one item. Otherwise the matches are only suggestions for Sam.",
   { query: z.string().describe("A listing link, an eBay item number, or the title as the marketplace wrote it"), price: dollars.optional().describe("The sale price, shown as a reason when it matches") }, reads);
 tool("set_tags",
-  "Adds or removes Sam's own tags on items; the rest of their tags stay. Tags are for filtering inside the app, and no marketplace sees them. They are a category path said in flat tags, broadest first: Men, Footwear, Boots, or Item, Electronic, Mouse. Start with one of " +
+  "Adds or removes Sam's own tags on items; the rest of their tags stay. They filter items in the app, and Sam also copies them into Vendoo's public tags, so add nothing private. They are a category path said in flat tags, broadest first: Men, Footwear, Boots, or Item, Electronic, Mouse. Start with one of " +
   `these where it fits (${PRESET_TAGS.join(", ")}), then narrower ones as needed, reusing any already in use.`,
   { itemIds: z.array(itemId).min(1).max(200), add: z.array(z.string()).optional(), remove: z.array(z.string()).optional() }, writes);
 tool("ebay_activity", "Watchers and open offers on the live eBay listings.", {}, { ...reads, openWorldHint: true });

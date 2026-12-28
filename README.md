@@ -351,6 +351,7 @@ needs the desktop app; with `npm run gui`, use **Folder**.
 
 The `extension` folder is a Chrome extension that docks an item beside Vendoo's form. Each value has its own **Fill**
 button: check it, fix it if needed (the item keeps the change), and click. **Add photos** hands over all the item's photos.
+**Labels** and **Tags** are both the item's tags, added one by one; one the page neither has nor offers to make is left to you.
 A dropdown is set only when an option matches exactly. If a field is not found, click into it on the page and use **Put it in
 the field I clicked**. The panel never presses Save.
 
@@ -377,7 +378,7 @@ codex mcp add resell-agent -- node <this folder>/dist/mcp.js
 ```
 
 Tags are your own labels: add them on an item's card or page, then filter and sort by them on Items and Drafts & posting. Agents can
-set them with `set_tags`. No marketplace sees them.
+set them with `set_tags`. They also fill Vendoo's Labels, and its Tags, which buyers can see.
 
 An agent can also bring in eBay listings made outside the app: `ebay_missing` lists them, and `import_ebay` saves one as an item with its
 text, price and photos, or attaches it to an item already here. Those listings can only be changed on eBay.

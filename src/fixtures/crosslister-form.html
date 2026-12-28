@@ -11,6 +11,8 @@
   <div class="field"><label>Condition <input id="f7" role="combobox" aria-expanded="false" readonly></label></div>
   <div class="field"><label>Primary Color <select id="f8"><option value="">Choose</option><option value="b1">Black</option><option value="b2">Blue</option></select></label></div>
   <div class="field"><label>Notes for me <input id="f9"></label></div>
+  <div class="field"><label id="l10">Labels</label><div><span id="chips"><span class="chip">Men <button type="button">×</button></span></span><input id="f10" role="combobox" aria-labelledby="l10" aria-autocomplete="list" aria-expanded="false"></div></div>
+  <div class="field"><label>Tags <input id="f11"></label></div>
   <button id="save">Save</button>
 </form>
 <div id="menu"></div>
@@ -35,4 +37,19 @@
     input.addEventListener('mousedown', open);
     if (id === 'f6') input.addEventListener('input', open);
   });
+  // Labels: several at once, a new one offered as Create, and names too long refused.
+  var labelBox = document.getElementById('f10'), known10 = ['Men', 'Footwear', 'Foot'];
+  var openLabels = function () {
+    labelBox.setAttribute('aria-expanded', 'true');
+    var menu = document.getElementById('menu'), typed = labelBox.value.trim();
+    setTimeout(function () {
+      if (typed !== labelBox.value.trim()) return;
+      var offer = known10.filter(function (t) { return t.toLowerCase().indexOf(typed.toLowerCase()) === 0; });
+      if (typed && typed.length < 12 && known10.indexOf(typed) === -1) offer.push('Create "' + typed + '"');
+      menu.innerHTML = offer.map(function (t) { return '<div role="option">' + t + '</div>'; }).join('');
+      menu.querySelectorAll('div').forEach(function (o) { o.onclick = function () { var chip = document.createElement('span'); chip.className = 'chip'; chip.innerHTML = o.textContent.replace(/^Create "(.*)"$/, '$1') + ' <button type="button">×</button>'; document.getElementById('chips').appendChild(chip); menu.innerHTML = ''; labelBox.setAttribute('aria-expanded', 'false'); }; });
+    }, 200);
+  };
+  labelBox.addEventListener('mousedown', openLabels);
+  labelBox.addEventListener('input', openLabels);
 </script>

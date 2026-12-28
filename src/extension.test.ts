@@ -22,7 +22,7 @@ for (const [i, background] of ["red", "blue"].entries()) {
 const at = "2026-12-26T00:00:00.000Z";
 const title = "Patagonia fleece jacket in blue, warm and soft, barely worn";
 writeFileSync(join(dir, "draft.json"), JSON.stringify({
-  draftId, photos, createdAt: at, updatedAt: at, publishResults: [],
+  draftId, photos, createdAt: at, updatedAt: at, publishResults: [], tags: ["Men", "Footwear"],
   draft: {
     attributes: { productName: "Fleece", brand: "Patagonia", category: "Jackets", color: "Blue", condition: "good", size: "M", flaws: [], sources: {} },
     price: { suggested: 45 }, general: { title, description: "Warm.\nSoft." }, listings: [], comps: [], comparison: [], retail: [],
@@ -125,6 +125,24 @@ async function inBrowser(executablePath: string): Promise<void> {
     assert.equal(await form.locator("#f7").getAttribute("data-picked"), "Pre-Owned - Good", "in the site's own words");
     assert.equal(await fill("Color"), "");
     assert.equal(await value("f8"), "b2");
+
+    // Tags go in as labels, one by one: the one already there is left alone, a new one is made, and one the page refuses is named.
+    const chips = () => form.locator("#chips .chip").evaluateAll((all: Element[]) => all.map((c) => c.firstChild!.textContent!.trim()));
+    assert.equal(await row("Labels").locator("textarea").inputValue(), "Men, Footwear");
+    await row("Labels").locator("textarea").fill("boots, men, footwear");
+    assert.equal(await fill("Labels"), "");
+    assert.deepEqual(await chips(), ["Men", "Footwear", "boots"]);
+    assert.equal(await form.locator("#f10").inputValue(), "");
+    assert.deepEqual((await ask(`/item/${draftId}`, ours)).body.tags, ["Men", "Footwear", "boots"], "the item keeps the change");
+    await row("Labels").locator("textarea").fill("Men, Footwear, boots, Something very long");
+    assert.match((await fill("Labels"))!, /Not offered by the page: Something very long\. Add it there/);
+    assert.deepEqual(await chips(), ["Men", "Footwear", "boots"], "none twice");
+
+    // The public tags are a field of their own. One that is only a text box gets the words, and Sam is told to look.
+    await row("Labels").locator("textarea").blur();
+    await panel.waitForFunction(() => (document.querySelector('textarea[aria-label="Tags (public)"]') as HTMLTextAreaElement).value.endsWith("long"));
+    assert.match((await fill("Tags (public)"))!, /Check them there/);
+    assert.equal(await value("f11"), "Men, Footwear, boots, Something very long");
 
     // No such option, and no such field: left for Sam, who can point at one.
     await row("Condition").locator("select").selectOption("fair");
