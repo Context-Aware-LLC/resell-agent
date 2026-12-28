@@ -60,4 +60,6 @@ Creating listings automatically, Google Drive, Play Store, iPhone.
 
 Floating bar over the Pixel camera: 5 of 5 photos under the right item, Photo and Portrait, no crash.
 That was the throwaway test app. The real one: its queue and rules by unit tests, and the PC side with real uploads over Tailscale.
-Not tested on the phone yet: pairing, the bar and prompt, sending, long sessions, Next pressed before a Portrait shot has saved.
+First real item from Sam's phone: 4 of 4 photos, Photo and Portrait, in order, sent about 40 seconds after the last shot.
+Android blanks the GPS location in the copies (no location permission is asked for); the pictures are identical.
+Not tested on the phone yet: several items in one session, long sessions, Next pressed before a Portrait shot has saved.
