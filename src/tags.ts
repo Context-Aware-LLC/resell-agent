@@ -9,7 +9,7 @@ export const MAX_TAG_LENGTH = 30;
 export const PRESET_TAGS = [
   "Men", "Women", "Kids", "Unisex", "Item",
   "Top", "Bottom", "Dress", "Outerwear", "Footwear", "Bag", "Accessory",
-  "Electronic", "Home", "Tool", "Toy", "Outdoor", "Music", "Photography", "Collectible",
+  "Electronic", "Home", "Health & Beauty", "Office", "Tool", "Toy", "Outdoor", "Music", "Photography", "Collectible",
 ];
 
 const key = (tag: string): string => tag.toLowerCase();
