@@ -8,6 +8,7 @@ import { generalListing, itemFields } from "./item-fields.js";
 import { HttpError } from "./photo-store.js";
 import { SALE_MARKETS, saleDate, type Sale, type SalesStore } from "./sales.js";
 import type { PlatformPublishResult } from "./publish.js";
+import { allTags } from "./tags.js";
 import type { DraftBundle } from "./types.js";
 
 export interface AgentItem {
@@ -30,6 +31,7 @@ export interface AgentApp {
   ebayOrders(days: number): Promise<EbayOrderLine[]>;
   /** Saves a listing made outside the app as a new item, or onto `draftId`. Gives the item's id. */
   importEbay(listingId: string, draftId?: string): Promise<string>;
+  setTags(draftId: string, tags: string[]): Promise<string[]>;
 }
 
 type Args = Record<string, unknown>;
@@ -61,7 +63,7 @@ export function agentTools(app: AgentApp): Record<string, (args: Args) => Promis
   const soldInfo = (sale: Sale | null) => sale && { saleId: sale.id, marketplace: sale.marketplace, soldOn: sale.soldOn, price: sale.price };
   const brief = (item: AgentItem) => ({
     itemId: item.draftId, title: generalListing(item.draft).title || item.row.title, price: item.row.price,
-    brand: item.draft.attributes.brand, size: item.draft.attributes.size,
+    brand: item.draft.attributes.brand, size: item.draft.attributes.size, tags: item.row.tags,
     listedOn: liveOn(item.row), sold: soldInfo(app.sales.forItem(item.draftId)),
   });
   const findable = (item: AgentItem): Findable => {
@@ -108,7 +110,9 @@ export function agentTools(app: AgentApp): Record<string, (args: Args) => Promis
       const state = args.state ?? "all";
       if (state !== "all" && state !== "sold" && state !== "unsold") throw new HttpError(400, "state must be all, sold or unsold.");
       const limit = whole(args.limit, 50, 1, 200, "limit");
-      const rows = app.items().map(brief).filter((item) => state === "all" || (state === "sold") === Boolean(item.sold));
+      const tag = args.tag === undefined ? undefined : text(args, "tag").toLowerCase();
+      const rows = app.items().map(brief).filter((item) => (state === "all" || (state === "sold") === Boolean(item.sold)) &&
+        (tag === undefined || item.tags.some((t) => t.toLowerCase() === tag)));
       return { total: rows.length, items: rows.slice(0, limit) };
     },
     async get_item(args) {
@@ -119,6 +123,25 @@ export function agentTools(app: AgentApp): Record<string, (args: Args) => Promis
         details: itemFields(item.draft).map(({ name, label, value, source }) => ({ name, label, value, source })),
         marketplaces: item.row.markets,
       };
+    },
+    async set_tags(args) {
+      const list = (name: string): string[] => {
+        const value = args[name] ?? [];
+        if (!Array.isArray(value) || !value.every((v) => typeof v === "string")) throw new HttpError(400, `${name} must be a list of words.`);
+        return value;
+      };
+      const add = list("add");
+      const remove = new Set(list("remove").map((tag) => tag.trim().toLowerCase()));
+      if (!add.length && !remove.size) throw new HttpError(400, "Give tags to add or remove.");
+      // Every id is looked up first, so a wrong one changes nothing.
+      const items = [...new Set(list("itemIds"))].map((itemId) => itemOf({ itemId }));
+      if (!items.length) throw new HttpError(400, "Give itemIds.");
+      const out = [];
+      for (const item of items) {
+        const kept = item.row.tags.filter((tag) => !remove.has(tag.toLowerCase()));
+        out.push({ itemId: item.draftId, tags: await app.setTags(item.draftId, [...kept, ...add]) });
+      }
+      return { items: out, allTags: allTags(app.items().map((item) => item.row)) };
     },
     async get_photo(args) {
       const item = itemOf(args);

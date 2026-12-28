@@ -41,6 +41,8 @@ import {
   GUI_MAX_IMAGE_PIXELS, GUI_MAX_PHOTO_COUNT, GUI_MAX_TOTAL_PHOTO_BYTES, HttpError, storePhotos, type UploadedPhoto,
 } from "./photo-store.js";
 import { renderPanel } from "./panel.js";
+import { allTags, cleanTags } from "./tags.js";
+import { sortSelect, TAGS_CSS } from "./tags-client.js";
 import { createPrepStore, isCropRatio, type CropRatio, type PrepSource, type PrepStore } from "./prep.js";
 import { INBOX_HTML, PREP_CSS, PREPARE_HTML } from "./prep-client.js";
 import { createPrepWorker, findPrepCommand, type PrepWorker } from "./prep-worker.js";
@@ -60,6 +62,8 @@ interface DraftRecord {
   ebayPhotos?: string[];
   /** The crop shape Sam chose for this item, kept for photos added later. */
   cropRatio?: CropRatio;
+  /** Sam's own labels, for filtering and sorting. */
+  tags?: string[];
 }
 
 const drafts = new Map<string, DraftRecord>();
@@ -437,7 +441,7 @@ function renderPage(boot: GuiBootState): string {
     .copy-mode-note { border-color: var(--blue); }
     #publish-panel[hidden] { display: none; }
     .grid.solo { grid-template-columns: 1fr; }
-${PREP_CSS}
+${PREP_CSS}${TAGS_CSS}
     .new-item-extras { display: grid; gap: 0.95rem; }
     @media (max-width: 960px) { .grid { grid-template-columns: 1fr; }.two-col { grid-template-columns: 1fr; } }
   </style>
@@ -549,6 +553,7 @@ ${PREP_CSS}
         <span id="items-activity-status" class="muted" role="status"></span>
         <button id="clear-item-alerts" class="secondary small" type="button" hidden>Clear alerts</button>
       </div>
+      <div class="items-tools"><div id="items-tags" class="tag-filters" role="group" aria-label="Filter by tag"></div>${sortSelect("items-sort")}</div>
       <div id="items-grid" class="items-grid" aria-live="polite"></div>
     </section>
     <div class="wrap item-page" data-view="item" hidden>
@@ -559,6 +564,11 @@ ${PREP_CSS}
           <button id="go-posting" type="button">Post to marketplaces</button>
         </div>
       </div>
+      <section class="card">
+        <h3>Tags</h3>
+        <p class="muted">Your own labels, for filtering and sorting. No marketplace sees them.</p>
+        <div id="item-tags"></div>
+      </section>
       <section class="card">
         <h3>Photos</h3>
         <p class="muted">The first photo is the cover. If this item is already on eBay, changes here reach it when you use <strong>Update eBay listing</strong>.</p>
@@ -643,17 +653,22 @@ ${PREP_CSS}
           <legend>Item type</legend>
           ${filterChecks("type", ITEM_TYPES.map((t) => [t, ITEM_TYPE_LABELS[t]]))}
         </fieldset>
+        <fieldset>
+          <legend>Tags</legend>
+          <div id="drafts-tags" class="tag-filters"></div>
+        </fieldset>
         <button id="clear-filters" class="secondary small" type="button" hidden>Clear filters</button>
       </aside>
       <section id="drafts-panel" class="card" aria-labelledby="drafts-heading">
         <div class="drafts-head">
           <div><span class="eyebrow">Saved</span><h2 id="drafts-heading">Drafts</h2></div>
-          <button id="refresh-drafts" class="secondary small" type="button">Refresh</button>
+          <div class="copy-actions">${sortSelect("drafts-sort")}<button id="refresh-drafts" class="secondary small" type="button">Refresh</button></div>
         </div>
         <div id="drafts-list" class="drafts-list"><p class="muted">Loading drafts...</p></div>
       </section>
     </div>
   </main>
+  <datalist id="all-tags"></datalist>
   <script>${buildGuiScript(boot)}</script>
 </body>
 </html>`;
@@ -764,6 +779,7 @@ function serializedRecord(record: DraftRecord): Record<string, unknown> {
     unmapped: unmappedByMarket(record.draft),
     fields: itemFields(record.draft),
     general: generalListing(record.draft),
+    tags: record.tags ?? [],
     soldSearches: soldSearches(record.draft.attributes),
     sale: sales.forItem(record.draftId),
   };
@@ -802,6 +818,7 @@ async function loadDraftRecords(): Promise<void> {
         guiSkuPrefix: metadata.guiSkuPrefix,
         ...(Array.isArray(metadata.ebayPhotos) ? { ebayPhotos: metadata.ebayPhotos } : {}),
         ...(isCropRatio(metadata.cropRatio) ? { cropRatio: metadata.cropRatio } : {}),
+        ...(Array.isArray(metadata.tags) ? { tags: metadata.tags.filter((tag) => typeof tag === "string") } : {}),
       };
       const present: UploadedPhoto[] = [];
       for (const photo of record.photos) {
@@ -1286,6 +1303,19 @@ async function handleEbayUpdate(req: IncomingMessage, draftId: string, res: Serv
   } finally {
     activePublishes.delete(draftId);
   }
+}
+
+/** Replaces an item's tags. `updatedAt` stays: nothing about the listing changed. */
+async function setTags(record: DraftRecord, tags: unknown): Promise<string[]> {
+  let clean: string[];
+  try {
+    clean = cleanTags(tags, allTags(drafts.values()));
+  } catch (error) {
+    throw new HttpError(400, String(error instanceof Error ? error.message : error));
+  }
+  record.tags = clean;
+  await persistDraft(record);
+  return clean;
 }
 
 /** Sam's hand resolution of a browser market on a GUI draft (O7): the CLI `mark` rules, on the stored record. */
@@ -1826,6 +1856,13 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
           await handleDeleteDraft(draftId, res);
           return;
         }
+        if (parts.length === 4 && parts[3] === "tags" && method === "PUT") {
+          const { tags } = await parseJsonBody(req);
+          const record = await draftIdToRecord(draftId);
+          if (!record) throw new HttpError(404, "That item was deleted.");
+          sendJson(res, 200, { tags: await setTags(record, tags), all: allTags(drafts.values()) });
+          return;
+        }
         if (parts.length === 4 && parts[3] === "mark" && method === "POST") {
           await handleMark(req, draftId, res);
           return;
@@ -1877,6 +1914,7 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
     const runTool = toolRunner(await ensureAgentKey(), agentTools({
       items: () => draftListRows(drafts.values()).map((row) => agentItem(drafts.get(row.draftId)!)),
       sales, photo: agentPhoto, activity: () => readItemActivity(drafts.values()), ebayOrders: readEbayOrders, importEbay,
+      setTags: (draftId, tags) => setTags(drafts.get(draftId)!, tags),
     }));
     const bridge = createServer((request, response) => {
       const { port } = bridge.address() as AddressInfo;

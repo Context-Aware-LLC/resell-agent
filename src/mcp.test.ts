@@ -109,7 +109,7 @@ try {
     return result.content[0].type === "text" ? JSON.parse(result.content[0].text) : result.content[0];
   };
   const names = (await client.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ["ebay_activity", "ebay_missing", "ebay_orders", "find_item", "get_item", "get_photo", "import_ebay", "list_items", "list_sales", "record_sale", "sales_summary", "undo_sale", "update_sale"]);
+  assert.deepEqual(names, ["ebay_activity", "ebay_missing", "ebay_orders", "find_item", "get_item", "get_photo", "import_ebay", "list_items", "list_sales", "record_sale", "sales_summary", "set_tags", "undo_sale", "update_sale"]);
 
   assert.equal((await run("list_items")).total, 2);
   assert.equal((await run("get_item", { itemId: tote })).listing.title, "Coach Red Leather Tote");
@@ -173,6 +173,17 @@ try {
   assert.equal(linked.item.price, 20, "an attached item takes eBay's price");
   assert.deepEqual(await missing(), []);
 
+  // Tags: one spelling each, all or nothing, and still there after the app closes.
+  await assert.rejects(run("set_tags", { itemIds: [tote, "nope"], add: ["Bags"] }), /no item with that itemId/);
+  assert.equal((await run("list_items", { tag: "bags" })).total, 0);
+  await run("set_tags", { itemIds: [tote, belt], add: ["Leather"] });
+  const tagged = await run("set_tags", { itemIds: [tote], add: [" leather", "Needs  photos, Bags"] });
+  assert.deepEqual(tagged, { items: [{ itemId: tote, tags: ["Bags", "Leather", "Needs photos"] }], allTags: ["Bags", "Leather", "Needs photos"] });
+  assert.deepEqual((await run("set_tags", { itemIds: [tote], remove: ["NEEDS PHOTOS"] })).allTags, ["Bags", "Leather"]);
+  assert.equal((await run("list_items", { tag: "leather" })).total, 2);
+  await assert.rejects(run("set_tags", { itemIds: [tote], add: ["x".repeat(31)] }), /at most 30/);
+  assert.deepEqual(JSON.parse(readFileSync(join(data, tote, "draft.json"), "utf8")).tags, ["Bags", "Leather"]);
+
   let chrome: string | null = null;
   try { chrome = findChrome(); } catch { console.log("SKIP mcp.test browser half: no installed Chrome."); }
   if (chrome) await inBrowser(chrome, run);
@@ -195,6 +206,35 @@ async function inBrowser(executablePath: string, run: (name: string, args?: Reco
     // The page's web fonts are not worth waiting on the internet for.
     await page.route(/fonts\.(googleapis|gstatic)\.com/, (route: { abort(): Promise<void> }) => route.abort());
     await page.goto(gui.url);
+    await page.click("#nav-items");
+    await page.waitForSelector("text=Sold: eBay");
+
+    // Tags filter and sort the page: picking two needs both, and a new one can be typed on a card.
+    const titles = () => page.locator("#items-grid h3").allInnerTexts();
+    const pick = (name: string) => page.click(`#items-tags button:has-text("${name}")`);
+    await pick("Leather");
+    assert.equal((await titles()).length, 2);
+    await pick("Bags");
+    assert.deepEqual(await titles(), ["Coach Red Leather Tote"]);
+    assert.match(await page.innerText("#items-count"), /^1 of 3 items$/);
+    await pick("No tags");
+    assert.deepEqual(await titles(), ["Levi's 501 Jeans"]);
+    const add = page.locator("#items-grid [data-tag-add]");
+    await add.fill("<b>Denim");
+    await add.press("Enter");
+    await page.waitForSelector("#items-tags button:has-text('<b>Denim (1)')");
+    assert.equal(await page.evaluate(() => (globalThis as any).document.activeElement.matches("[data-tag-add]")), true);
+    await pick("No tags");
+    await page.selectOption("#items-sort", "high");
+    assert.equal((await titles())[0], "Coach Red Leather Tote");
+    await page.selectOption("#items-sort", "tag");
+    assert.equal((await titles())[0], "Levi's 501 Jeans");
+    if (process.env.TAGS_SHOT) await page.screenshot({ path: process.env.TAGS_SHOT });
+    await page.click("#nav-drafts");
+    await page.click("#drafts-tags button:has-text('Bags')");
+    assert.equal(await page.locator("[data-draft-row]").count(), 1);
+    await page.click("#clear-filters");
+    assert.equal(await page.locator("[data-draft-row]").count(), 3);
     await page.click("#nav-items");
     await page.waitForSelector("text=Sold: eBay");
 

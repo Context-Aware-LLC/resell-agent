@@ -19,6 +19,7 @@ export interface StoredGuiDraft {
   createdAt: string;
   updatedAt: string;
   publishResults: PlatformPublishResult[];
+  tags?: string[];
 }
 
 export type MarketState = "published" | "unknown" | "error" | "not_posted" | "held" | "none";
@@ -31,6 +32,7 @@ export interface DraftListRow {
   updatedAt: string;
   thumbnailUrl: string | null;
   itemType: ItemType;
+  tags: string[];
   markets: { platform: Platform; state: MarketState; url?: string }[];
 }
 
@@ -82,6 +84,7 @@ export function draftListRow(record: StoredGuiDraft): DraftListRow {
     updatedAt: record.updatedAt,
     thumbnailUrl: record.photos.length ? `/api/draft/${record.draftId}/photo/0` : null,
     itemType: itemTypeOf(record.draft?.attributes),
+    tags: record.tags ?? [],
     markets,
   };
 }

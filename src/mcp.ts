@@ -100,8 +100,8 @@ function tool(name: string, description: string, input: z.ZodRawShape, annotatio
   }));
 }
 
-tool("list_items", "Items in the inventory, newest first, with price, where each is listed, and whether it sold.",
-  { state: z.enum(["all", "unsold", "sold"]).optional(), limit: z.number().int().min(1).max(200).optional().describe("Default 50") }, reads);
+tool("list_items", "Items in the inventory, newest first, with price, tags, where each is listed, and whether it sold.",
+  { state: z.enum(["all", "unsold", "sold"]).optional(), tag: z.string().optional().describe("Only items with this tag"), limit: z.number().int().min(1).max(200).optional().describe("Default 50") }, reads);
 tool("get_item", "One item in full: listing text, every detail and where it came from, marketplace states and its sale.", { itemId }, reads);
 server.registerTool("get_photo", {
   description: "One photo of an item, to look at. Photo 1 is the cover.",
@@ -114,6 +114,9 @@ server.registerTool("get_photo", {
 tool("find_item",
   "Finds the item a sale email or listing is about. certainItemId is set only for the same listing link or eBay number, or the exact same title on one item. Otherwise the matches are only suggestions for Sam.",
   { query: z.string().describe("A listing link, an eBay item number, or the title as the marketplace wrote it"), price: dollars.optional().describe("The sale price, shown as a reason when it matches") }, reads);
+tool("set_tags",
+  "Adds or removes Sam's own tags on items; the rest of their tags stay. Tags are for filtering inside the app, and no marketplace sees them. Reuse tags already in use where they fit.",
+  { itemIds: z.array(itemId).min(1).max(200), add: z.array(z.string()).optional(), remove: z.array(z.string()).optional() }, writes);
 tool("ebay_activity", "Watchers and open offers on the live eBay listings.", {}, { ...reads, openWorldHint: true });
 tool("ebay_orders",
   "Sam's recent eBay orders, straight from eBay, each matched to its item and to the sale already recorded for it. Skip any with notASale set.",

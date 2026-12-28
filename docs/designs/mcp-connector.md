@@ -30,7 +30,7 @@ but its articles disagree on which marketplaces it covers, and its terms bar an 
 |---|---|---|
 | 1. Read (built 2026-12-27) | `list_items`, `get_item`, `get_photo`, `find_item` (by title, brand, price, listing link or eBay number), `ebay_activity` | No |
 | 2. Sales (built 2026-12-27) | `record_sale`, `update_sale`, `undo_sale`, `list_sales`, `sales_summary`, `ebay_orders` | No |
-| 3. Items (`ebay_missing` and `import_ebay` built 2026-12-28) | `create_item` (from phone or folder photos), `edit_item`, `cut_photos`, `order_photos`, `mark_posted` | Only the AI writing cost |
+| 3. Items (`ebay_missing`, `import_ebay` and `set_tags` built 2026-12-28) | `create_item` (from phone or folder photos), `edit_item`, `cut_photos`, `order_photos`, `mark_posted` | Only the AI writing cost |
 | 4. Live listings | `publish_ebay`, `update_ebay`, `end_ebay` | **Yes** |
 
 - No delete tool, and no tool reads or sets keys.
