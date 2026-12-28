@@ -43,7 +43,7 @@ function tagEditor(draftId, tags) {
     return '<span class="tag" data-tag="' + escapeHtml(tag) + '">' + escapeHtml(tag) + '<button type="button" data-tag-remove aria-label="Remove tag ' + escapeHtml(tag) + '">&times;</button></span>';
   }).join('') + '<input type="text" data-tag-add list="all-tags" maxlength="' + TAG_MAX + '" placeholder="Add tag" aria-label="Add tag"></div>';
 }
-function paintItemTags(data) { document.getElementById('item-tags').innerHTML = tagEditor(data.draftId, data.tags || []); }
+function paintItemTags(data) { state.tags = data.tags || []; paintCrumbs(); document.getElementById('item-tags').innerHTML = tagEditor(data.draftId, data.tags || []); }
 async function saveTags(editor, tags, typing) {
   var draftId = editor.dataset.tagItem;
   var controls = editor.querySelectorAll('input, button');
@@ -53,6 +53,7 @@ async function saveTags(editor, tags, typing) {
     var payload = await responsePayload(response);
     if (!response.ok) throw new Error(payload.error || 'Could not save the tags');
     itemRows.concat(state.draftRows || []).forEach(function (row) { if (row.draftId === draftId) row.tags = payload.tags; });
+    if (state.draftId === draftId) { state.tags = payload.tags; paintCrumbs(); }
     offerTags(payload.all);
     var box = document.createElement('div');
     box.innerHTML = tagEditor(draftId, payload.tags);

@@ -27,7 +27,9 @@ async function backToItems() {
 /** The pages above the one showing, then that one. */
 function crumbTrail() {
   var items = { label: 'Items', go: backToItems };
-  var item = { label: els.itemTitle.textContent || 'Item', go: showItem, item: true };
+  var title = els.itemTitle.textContent || 'Item';
+  // Named as its row in Items is.
+  var item = { label: itemName({ title: title, brand: state.itemSaved.brand, tags: state.tags }), title: title, go: showItem, item: true };
   var preparing = !prepEls['prepare-step'].hidden;
   // Back to choosing, with the photos so far kept.
   var pick = function () { if (!flow.busy) prepEls['prep-more'].click(); };
@@ -45,7 +47,7 @@ function paintCrumbs() {
     var last = index === trail.length - 1;
     var li = document.createElement('li');
     var el = document.createElement(last ? 'span' : 'button');
-    if (crumb.item) { li.className = 'crumb-item'; el.title = crumb.label; }
+    if (crumb.item) { li.className = 'crumb-item'; el.title = crumb.title; }
     el.textContent = crumb.label;
     if (last) el.setAttribute('aria-current', 'page');
     else { el.type = 'button'; el.addEventListener('click', crumb.go); }
