@@ -1061,6 +1061,8 @@ async function saveListing(listingId: string, existingId?: string): Promise<stri
     const record = drafts.get(existingId);
     if (!record) throw new HttpError(404, "That item was deleted.");
     if (activePublishes.has(existingId)) throw new HttpError(409, "That item is being published. Wait for that to finish.");
+    // The price buyers see is the item's price (Sam, 2026-12-28); its text and photos stay as he had them.
+    if (live.price !== undefined) record.draft = applyItemEdits(record.draft, { fields: { price: String(live.price) } });
     record.publishResults = [...record.publishResults.filter((r) => r.platform !== "ebay"), result];
     record.updatedAt = now;
     await persistDraft(record);

@@ -170,6 +170,7 @@ try {
   await assert.rejects(run("import_ebay", { listingId: "999" }), /not one of Sam's active/);
   const linked = await run("import_ebay", { listingId: "200000000002", itemId: belt });
   assert.deepEqual([linked.item.itemId, linked.item.title, linked.item.listedOn], [belt, "Coach Brown Belt", [{ marketplace: "ebay" }].map((m) => ({ ...m, url: "https://sandbox.ebay.com/itm/200000000002" }))]);
+  assert.equal(linked.item.price, 20, "an attached item takes eBay's price");
   assert.deepEqual(await missing(), []);
 
   let chrome: string | null = null;
