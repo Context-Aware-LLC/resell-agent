@@ -2,6 +2,14 @@
 
 What changed for people using the app. Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.1.0] - 2026-12-29
+
+### Added
+- Agents can prepare an item's phone photos (cut out, rotate, keep the original or leave one out) and make the item from them.
+
+### Fixed
+- Phone photos over 10 MB no longer stop an item from being prepared.
+
 ## [0.1.0] - 2026-12-28
 
 ### Added
