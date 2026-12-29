@@ -9,7 +9,7 @@ import type { EbayOrderLine } from "./ebay/orders.js";
 import { findItem, type Findable } from "./find-item.js";
 import { generalListing, itemFields } from "./item-fields.js";
 import { CONDITIONS, draftFromWords } from "./new-item.js";
-import { GUI_MAX_PHOTO_BYTES, GUI_MAX_PHOTO_COUNT, HttpError } from "./photo-store.js";
+import { GUI_MAX_PHOTO_COUNT, GUI_MAX_SOURCE_BYTES, HttpError } from "./photo-store.js";
 import { localDay, SALE_MARKETS, saleDate, type Sale, type SalesStore } from "./sales.js";
 import { isExpectedPlatformUrl } from "./browser-automation.js";
 import { isBrowserMarket, type BrowserMarket, type PlatformPublishResult } from "./publish.js";
@@ -219,7 +219,7 @@ export function agentTools(app: AgentApp): Record<string, (args: Args) => Promis
       for (const path of paths as string[]) {
         const file = await stat(path).catch(() => null);
         if (!file?.isFile()) throw new HttpError(404, `No file at ${path}.`);
-        if (file.size > GUI_MAX_PHOTO_BYTES) throw new HttpError(413, `${path} is too large.`);
+        if (file.size > GUI_MAX_SOURCE_BYTES) throw new HttpError(413, `${path} is too large.`);
         inputs.push(await readFile(path));
       }
       await app.addPhotos(item.draftId, inputs);

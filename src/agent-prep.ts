@@ -2,7 +2,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { basename, isAbsolute } from "node:path";
 import type { Inbox, InboxPhoto } from "./inbox.js";
-import { GUI_MAX_PHOTO_BYTES, GUI_MAX_PHOTO_COUNT, HttpError } from "./photo-store.js";
+import { GUI_MAX_PHOTO_COUNT, GUI_MAX_SOURCE_BYTES, HttpError } from "./photo-store.js";
 import type { PhotoUse, PrepSource, PrepStore, PrepView } from "./prep.js";
 
 export interface AgentPrepApp {
@@ -105,7 +105,7 @@ export function agentPrepTools(app: AgentPrepApp) {
       for (const path of paths as string[]) {
         const file = await stat(path).catch(() => null);
         if (!file?.isFile()) throw new HttpError(404, `No file at ${path}.`);
-        if (file.size > GUI_MAX_PHOTO_BYTES) throw new HttpError(413, `${path} is too large.`);
+        if (file.size > GUI_MAX_SOURCE_BYTES) throw new HttpError(413, `${path} is too large.`);
         sources.push({ input: await readFile(path) });
       }
       return report(await start("", (paths as string[]).map((path) => basename(path)), sources));

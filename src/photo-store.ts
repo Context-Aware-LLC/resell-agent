@@ -4,7 +4,10 @@ import { chmod, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 export const GUI_MAX_PHOTO_COUNT = 12;
+/** The largest photo as stored. */
 export const GUI_MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+/** The largest photo taken in. Phone shots run past 10 MiB and come out smaller once stored; matches the phone upload. */
+export const GUI_MAX_SOURCE_BYTES = 40 * 1024 * 1024;
 export const GUI_MAX_TOTAL_PHOTO_BYTES = 30 * 1024 * 1024;
 export const GUI_MAX_IMAGE_PIXELS = 40_000_000;
 
@@ -28,8 +31,8 @@ export function photoFile(dir: string, index: number): UploadedPhoto {
 /** Stores one picture as a private, upright sRGB JPEG with a generated name. */
 export async function storePhoto(input: Buffer, dir: string, index: number): Promise<UploadedPhoto> {
   if (!input.length) throw new HttpError(400, `Photo ${index + 1} is empty.`);
-  if (input.length > GUI_MAX_PHOTO_BYTES) {
-    throw new HttpError(413, `Photo ${index + 1} exceeds the ${GUI_MAX_PHOTO_BYTES / 1024 / 1024} MiB per-file limit.`);
+  if (input.length > GUI_MAX_SOURCE_BYTES) {
+    throw new HttpError(413, `Photo ${index + 1} exceeds the ${GUI_MAX_SOURCE_BYTES / 1024 / 1024} MiB per-file limit.`);
   }
 
   let normalized: Buffer;
