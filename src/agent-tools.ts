@@ -1,6 +1,7 @@
 // What an agent can do in the app, as plain functions. src/mcp.ts describes them to agents and passes calls here.
 // All of it is about records on this computer: nothing here posts, changes or ends a listing.
 import { readFile, stat } from "node:fs/promises";
+import { agentPrepTools, type AgentPrepApp } from "./agent-prep.js";
 import { isAbsolute } from "node:path";
 import { activeListings } from "./ebay/live.js";
 import type { DraftListRow } from "./gui-drafts.js";
@@ -41,6 +42,7 @@ export interface AgentApp {
   /** Records that an item is up on a marketplace Sam posts to by hand. */
   markListed(draftId: string, listing: HandListing): Promise<void>;
   addPhotos(draftId: string, inputs: Buffer[]): Promise<void>;
+  prep: AgentPrepApp;
 }
 
 export interface HandListing {
@@ -105,7 +107,14 @@ export function agentTools(app: AgentApp): Record<string, (args: Args) => Promis
 
   const listedAs = (listingId: string) => app.items().find((item) => item.publishResults.some((r) => r.platform === "ebay" && r.listingId === listingId));
 
+  const prep = agentPrepTools(app.prep);
+
   return {
+    ...prep,
+    async create_item(args) {
+      const { draftId, filing } = await prep.create_item(args);
+      return { item: brief(app.items().find((item) => item.draftId === draftId)!), ...(filing ? { filing } : {}) };
+    },
     async ebay_missing() {
       const listings = await activeListings();
       const live = new Set(listings.map((l) => l.listingId));

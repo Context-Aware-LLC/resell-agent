@@ -18,6 +18,9 @@ const START_MS = 45_000;
 
 class AppClosed extends Error {}
 
+/** Writing a listing is the slow one. */
+const ANSWER_MS: Record<string, number> = { create_item: 300_000 };
+
 async function ask(tool: string, args: unknown): Promise<any> {
   const key = await readAgentKey();
   if (!key) throw new AppClosed();
@@ -27,7 +30,7 @@ async function ask(tool: string, args: unknown): Promise<any> {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Resell-Agent-Key": key },
       body: JSON.stringify(args ?? {}),
-      signal: AbortSignal.timeout(110_000),
+      signal: AbortSignal.timeout(ANSWER_MS[tool] ?? 110_000),
     });
   } catch (error) {
     if ((error as { cause?: { code?: string } }).cause?.code === "ECONNREFUSED") throw new AppClosed();
@@ -104,6 +107,35 @@ function tool(name: string, description: string, input: z.ZodRawShape, annotatio
 tool("list_items", "Items in the inventory, newest first, with price, tags, where each is listed, and whether it sold.",
   { state: z.enum(["all", "unsold", "sold"]).optional(), tag: z.string().optional().describe("Only items with this tag"), limit: z.number().int().min(1).max(200).optional().describe("Default 50") }, reads);
 tool("get_item", "One item in full: listing text, every detail and where it came from, marketplace states and its sale.", { itemId }, reads);
+/** A tool whose answer may carry the numbered picture of the photos. */
+function photoTool(name: string, description: string, input: z.ZodRawShape): void {
+  server.registerTool(name, { description, inputSchema: input, annotations: writes }, async (args: unknown) => {
+    const { sheet, ...rest } = await call(name, args);
+    return { content: [
+      { type: "text" as const, text: JSON.stringify(rest, null, 1) },
+      ...(sheet ? [{ type: "image" as const, data: sheet.data as string, mimeType: sheet.mimeType as string }] : []),
+    ] };
+  });
+}
+
+tool("phone_items", "The item folders the phone app has sent, newest first, and whether each is already an item.", {}, reads);
+photoTool("cut_photos",
+  "Removes the background from one item's photos, each onto a white square. Give batch (from phone_items), or paths for other image files, or prepId to check on cuts still running. " +
+  "Look at the picture it returns: turn what is sideways, and keep the original where the cut lost part of the item, as on tag close-ups. It saves nothing.",
+  {
+    batch: z.string().optional(), prepId: z.string().optional(),
+    paths: z.array(z.string()).min(1).max(12).optional().describe("Full paths to image files, the cover first"),
+  });
+photoTool("adjust_photo", "Rotates one photo from cut_photos, or changes how it is used. A rotated photo is cut again.",
+  {
+    prepId: z.string(), number: z.number().int().min(1),
+    turn: z.union([z.literal(90), z.literal(180), z.literal(270)]).optional().describe("Degrees clockwise"),
+    use: z.enum(["cutout", "original", "leave out"]).optional(),
+  });
+tool("create_item",
+  "Writes a listing from prepared photos and saves it as a new item, as the app's New listing does. It costs Sam an AI writing call, so finish the photos first. It posts nothing.",
+  { prepId: z.string(), notes: z.string().optional().describe("Flaws, measurements and the like, only what Sam said. The phone's title is already included") }, writes);
+
 server.registerTool("get_photo", {
   description: "One photo of an item, to look at. Photo 1 is the cover.",
   inputSchema: { itemId, number: z.number().int().min(1).optional().describe("Default 1") },

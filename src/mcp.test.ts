@@ -77,7 +77,19 @@ globalThis.fetch = async (input, options) => {
   }] });
 };
 
-const { startGui } = await import("./gui.js");
+const { startGui, prepWorkers, draftBuilder } = await import("./gui.js");
+// The cutout tool hands the photo back as it is, and the writer keeps the notes it was given.
+prepWorkers.create = () => ({
+  cut: async (request) => { await sharp(request.photo).png().toFile(request.out); return { crop: null, suggested: null, note: "" }; },
+  close: async () => {},
+});
+let written = "";
+draftBuilder.build = (async (_paths: string[], notes: string) => {
+  written = notes;
+  const general = { title: "Democracy Camo Pants", description: "d" };
+  return { attributes: { productName: "Pants", brand: "Democracy", flaws: [], sources: {} }, price: { suggested: 20 }, general,
+    listings: [{ platform: "ebay", ...general, price: 20, condition: "good" }], comps: [], comparison: [], retail: [] };
+}) as unknown as typeof draftBuilder.build;
 const { buildConsentUrl, getUserToken } = await import("./ebay/auth.js");
 const gui = await startGui(0);
 const port = await gui.openExtension(0);
@@ -109,7 +121,7 @@ try {
     return result.content[0].type === "text" ? JSON.parse(result.content[0].text) : result.content[0];
   };
   const names = (await client.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ["add_item", "add_photos", "ebay_activity", "ebay_missing", "ebay_orders", "find_item", "get_item", "get_photo", "import_ebay", "list_items", "list_sales", "mark_listed", "record_sale", "sales_summary", "set_tags", "undo_sale", "update_sale"]);
+  assert.deepEqual(names, ["add_item", "add_photos", "adjust_photo", "create_item", "cut_photos", "ebay_activity", "ebay_missing", "ebay_orders", "find_item", "get_item", "get_photo", "import_ebay", "list_items", "list_sales", "mark_listed", "phone_items", "record_sale", "sales_summary", "set_tags", "undo_sale", "update_sale"]);
 
   assert.equal((await run("list_items")).total, 2);
   assert.equal((await run("get_item", { itemId: tote })).listing.title, "Coach Red Leather Tote");
@@ -223,6 +235,29 @@ try {
   assert.deepEqual(await run("add_photos", { itemId: added.item.itemId, paths: [picture] }), { added: 0, photoCount: 1 });
   const cover = await run("get_photo", { itemId: added.item.itemId });
   assert.equal((await sharp(Buffer.from(cover.data, "base64")).metadata()).width, 600);
+
+  // A folder from the phone becomes an item: cut, rotated, written, once.
+  const batch = "2026-12-28_20-01-17_001";
+  mkdirSync(join(root, batch));
+  const tall = await sharp({ create: { width: 600, height: 800, channels: 3, background: "blue" } }).jpeg().toBuffer();
+  for (const name of ["Democracy - Pants-001.jpg", "Democracy - Pants-002.jpg"]) writeFileSync(join(root, batch, name), tall);
+  writeFileSync(join(root, batch, "item.json"), JSON.stringify({ title: "Democracy - Pants", photos: ["Democracy - Pants-001.jpg", "Democracy - Pants-002.jpg"] }));
+  assert.deepEqual((await run("phone_items")).batches, [{ batch, title: "Democracy - Pants", photos: 2, alreadyAnItem: false }]);
+  const raw = await client.callTool({ name: "cut_photos", arguments: { batch } }) as { content: { type: string; text: string }[] };
+  const cut = JSON.parse(raw.content[0].text);
+  assert.deepEqual([raw.content[1].type, cut.done, cut.photos.map((p: any) => p.state)], ["image", true, ["done", "done"]]);
+  assert.equal((await run("cut_photos", { batch })).prepId, cut.prepId, "asking again starts nothing new");
+  await assert.rejects(run("cut_photos", {}), /one of batch, paths or prepId/);
+  await assert.rejects(run("adjust_photo", { prepId: cut.prepId, number: 3, turn: 90 }), /no photo with that number/);
+  await run("adjust_photo", { prepId: cut.prepId, number: 1, turn: 90 });
+  await run("adjust_photo", { prepId: cut.prepId, number: 2, use: "original" });
+  const made = await run("create_item", { prepId: cut.prepId, notes: "Size 8" });
+  assert.equal(written, "Democracy - Pants\nSize 8");
+  assert.equal(made.item.brand, "Democracy");
+  const stored = JSON.parse(readFileSync(join(data, made.item.itemId, "draft.json"), "utf8")).photos;
+  assert.deepEqual(await Promise.all(stored.map(async (p: any) => (await sharp(p.path).metadata()).width)), [800, 600], "only the first was rotated");
+  await assert.rejects(run("create_item", { prepId: cut.prepId }), /Start again with cut_photos/);
+  await assert.rejects(run("cut_photos", { batch }), /already in an item/);
 
   await gui.close();
   await assert.rejects(run("list_items"), /not running/);

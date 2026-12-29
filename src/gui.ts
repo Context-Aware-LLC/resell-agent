@@ -1023,18 +1023,24 @@ async function handleDraft(req: IncomingMessage, res: ServerResponse): Promise<v
   const platforms = validateClientPlatforms(form.getAll("platforms").map((value) => String(value).trim()));
   const prepId = form.get("prep");
   if (typeof prepId === "string") {
-    let filing = "";
-    const record = await preps.handOver(prepId, async (prep) => {
-      const saved = await buildItem((dir) => prep.store(dir, 0), notes, platforms, prep.originals, prep.ratio);
-      await markInboxUsed(prep.inboxIds);
-      filing = await fileItem(saved, 0, prep.picks);
-      return saved;
-    });
+    const { record, filing } = await buildFromPrep(prepId, notes, platforms);
     sendJson(res, 200, { ...serializedRecord(record), filing });
     return;
   }
   const inputs = await uploadedPhotos(form, "Choose at least one photo before building a draft.");
   sendJson(res, 200, serializedRecord(await buildItem((dir) => storePhotos(inputs, dir, 0), notes, platforms)));
+}
+
+/** Turns prepared photos into a saved item. */
+async function buildFromPrep(prepId: string, notes: string, platforms: Platform[]): Promise<{ record: DraftRecord; filing: string }> {
+  let filing = "";
+  const record = await preps.handOver(prepId, async (prep) => {
+    const saved = await buildItem((dir) => prep.store(dir, 0), notes, platforms, prep.originals, prep.ratio);
+    await markInboxUsed(prep.inboxIds);
+    filing = await fileItem(saved, 0, prep.picks);
+    return saved;
+  });
+  return { record, filing };
 }
 
 /** The files of a form, within the count and size limits. */
@@ -2038,6 +2044,13 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
       setTags: (draftId, tags) => setTags(drafts.get(draftId)!, tags),
       addItem, markListed: (draftId, listing) => markListed(drafts.get(draftId)!, listing),
       addPhotos: (draftId, inputs) => appendPhotos(drafts.get(draftId)!, inputs.length, (dir, firstIndex) => storePhotos(inputs, dir, firstIndex)),
+      prep: {
+        preps: () => preps, inbox: () => inbox,
+        build: async (prepId, notes) => {
+          const { record, filing } = await buildFromPrep(prepId, notes, [...GUI_PLATFORMS]);
+          return { draftId: record.draftId, filing };
+        },
+      },
     }));
     const bridge = createServer((request, response) => {
       const { port } = bridge.address() as AddressInfo;

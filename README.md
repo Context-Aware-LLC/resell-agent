@@ -404,6 +404,7 @@ set them with `set_tags`. They also fill Vendoo's Labels, and its Tags, which bu
 
 `mark_listed` records an item you posted by hand, with its date and link when known. `add_item` adds one the app never had, from its text and
 without photos. `add_photos` gives an item with none its photos, from files on your computer.
+`phone_items`, `cut_photos`, `adjust_photo` (rotate, or keep the original) and `create_item` take a folder of photos to a saved draft.
 
 An agent can also bring in eBay listings made outside the app: `ebay_missing` lists them, and `import_ebay` saves one as an item with its
 text, price and photos, or attaches it to an item already here. Those listings can only be changed on eBay.
