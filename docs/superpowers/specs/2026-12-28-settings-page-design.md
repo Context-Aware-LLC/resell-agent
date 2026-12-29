@@ -11,7 +11,11 @@ Once the app has processed the photos and built a draft, Sam wants them moved so
   - **Incoming photos:** the folder New listing reads and the phone app delivers into. Default: today's
     (`Downloads\Mobile Devices`). A saved choice wins over `PHONE_PHOTOS_DIR`.
   - **Outgoing photos:** after a draft is built, the listed photos are copied there, one folder per item,
-    named after the item, in listing order. Empty (default) copies nothing.
+    in listing order. Empty (default) copies nothing.
+  - **Folder name:** a pattern for those item folders, from `{date}` (the day built, YYYY-MM-DD), `{brand}`,
+    `{category}`, `{title}` and `{sku}`, with other text kept. Default `{date} {brand} {category}`. A live example shows under the field.
+    Moved originals use the same name. An empty value drops out; characters Windows refuses are removed;
+    a name already taken gets " 2", " 3".
   - **Originals:**
     - **Leave** (default).
     - **Move** to a chosen folder: every photo picked for the item, left-out ones included.

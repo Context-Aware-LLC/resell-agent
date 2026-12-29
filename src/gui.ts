@@ -34,6 +34,9 @@ import { CRUMBS_CSS, CRUMBS_HTML } from "./crumbs-client.js";
 import { buildGuiScript, type GuiBootState } from "./gui-client.js";
 import { ACTIVITY_POLL_MS, createItemActivityReader } from "./gui-activity.js";
 import { createInbox, phoneFolder, type Inbox } from "./inbox.js";
+import { loadFolderSettings, saveFolderSettings, type FolderSettings } from "./folders.js";
+import { filePhotos, type Filed } from "./filing.js";
+import { GEAR_HTML, SETTINGS_CSS, SETTINGS_HTML, settingsClientScript } from "./settings-client.js";
 import { PHONE_PORT, startPhoneUpload, type PhoneUpload } from "./phone-upload.js";
 import { ITEMS_CSS, VIEW_SWITCH } from "./items-client.js";
 import { draftListRow, draftListRows, isGuiDraftId, unmappedByMarket } from "./gui-drafts.js";
@@ -68,6 +71,9 @@ interface DraftRecord {
   cropRatio?: CropRatio;
   /** Sam's own labels, for filtering and sorting. */
   tags?: string[];
+  /** Where this item's finished photos and moved originals went. */
+  outFolder?: string;
+  originalsFolder?: string;
 }
 
 const drafts = new Map<string, DraftRecord>();
@@ -83,6 +89,12 @@ let inbox: Inbox;
 let phoneError: string | undefined;
 /** Photos being cropped and cut out; set when the GUI starts. */
 let preps: PrepStore;
+/** Where photos come from and go to; read at start, changed on the Settings page. */
+let folders: FolderSettings;
+const foldersPath = () => join(DATA_DIR, "folders.json");
+const incomingFolder = () => folders.incoming || phoneFolder();
+/** Points the phone receiver at the incoming folder again. Set while the GUI runs. */
+let moveReceiver: () => Promise<void> = async () => {};
 /** What sold, where and for how much; opened when the GUI starts. */
 let sales: SalesStore;
 /** Writes the item. An object so tests can swap it. */
@@ -447,7 +459,7 @@ function renderPage(boot: GuiBootState): string {
     .copy-mode-note { border-color: var(--blue); }
     #publish-panel[hidden] { display: none; }
     .grid.solo { grid-template-columns: 1fr; }
-${PREP_CSS}${TAGS_CSS}${ITEMS_CSS}${CRUMBS_CSS}
+${PREP_CSS}${TAGS_CSS}${ITEMS_CSS}${CRUMBS_CSS}${SETTINGS_CSS}
     .new-item-extras { display: grid; gap: 0.95rem; }
     @media (max-width: 960px) { .grid { grid-template-columns: 1fr; }.two-col { grid-template-columns: 1fr; } }
   </style>
@@ -465,33 +477,15 @@ ${PREP_CSS}${TAGS_CSS}${ITEMS_CSS}${CRUMBS_CSS}
         <button id="nav-drafts" type="button" data-nav="drafts">Drafts &amp; posting</button>
         <button id="nav-sales" type="button" data-nav="sales">Sales</button>
       </nav>
+      ${GEAR_HTML}
     </div>
     <div class="wrap">${CRUMBS_HTML}<div id="global-status" data-kind="info" role="status">Choose photos to begin.</div></div>
   </header>
   <main>
-    <div class="wrap grid solo" data-view="listing">
-      <section class="card">
-        <div id="pick-step">
-        <div id="pick-hero">
-        <span class="eyebrow">Resale, considered</span>
-        <h1>Photograph the piece.<br><em>Receive the listing.</em></h1>
-        <p>Read the item once, then carry its considered listing wherever its buyers already are.</p>
-        </div>
-        <div id="pick-adding" hidden>
-          <div class="inbox-head"><h2>Add photos</h2><button id="pick-cancel" class="secondary small" type="button">Back to item</button></div>
-        </div>${INBOX_HTML}
-        <div class="photo-block">
-          <label class="dropzone">
-            <span class="dropzone-copy">
-              <span class="dropzone-mark">+</span>
-              <span class="dropzone-title">Or drop photographs here</span>
-              <span class="dropzone-note">from anywhere else · jpeg · png · webp</span>
-            </span>
-            <input id="photos" type="file" accept="image/*" multiple />
-          </label>
-        </div>
+    <div class="wrap grid solo" data-view="settings" hidden>
+      <section class="card">${SETTINGS_HTML}
         <details id="settings-panel" class="settings-panel">
-          <summary>Settings <span>Anthropic gateway / native API and eBay account</span></summary>
+          <summary>Accounts and keys <span>Anthropic gateway / native API and eBay account</span></summary>
           <div class="settings-body">
             <p class="settings-note"><strong>Private runtime settings.</strong> Values are sent only over this protected local GUI API for draft/publish, applied to <code>process.env</code> in memory, and never saved in a draft, response, or browser storage. Blank fields leave the process-start environment unchanged. Do not deploy this HTTP GUI publicly; use a private HTTPS server for remote access.</p>
             <div class="two-col">
@@ -525,6 +519,29 @@ ${PREP_CSS}${TAGS_CSS}${ITEMS_CSS}${CRUMBS_CSS}
             <div class="actions"><button id="clear-runtime-settings" class="secondary small" type="button">Clear in-memory settings</button><span class="settings-note">Restores process-start values; nothing is written to disk.</span></div>
           </div>
         </details>
+      </section>
+    </div>
+    <div class="wrap grid solo" data-view="listing">
+      <section class="card">
+        <div id="pick-step">
+        <div id="pick-hero">
+        <span class="eyebrow">Resale, considered</span>
+        <h1>Photograph the piece.<br><em>Receive the listing.</em></h1>
+        <p>Read the item once, then carry its considered listing wherever its buyers already are.</p>
+        </div>
+        <div id="pick-adding" hidden>
+          <div class="inbox-head"><h2>Add photos</h2><button id="pick-cancel" class="secondary small" type="button">Back to item</button></div>
+        </div>${INBOX_HTML}
+        <div class="photo-block">
+          <label class="dropzone">
+            <span class="dropzone-copy">
+              <span class="dropzone-mark">+</span>
+              <span class="dropzone-title">Or drop photographs here</span>
+              <span class="dropzone-note">from anywhere else · jpeg · png · webp</span>
+            </span>
+            <input id="photos" type="file" accept="image/*" multiple />
+          </label>
+        </div>
         </div>
         <div id="prepare-step" hidden>${PREPARE_HTML}
         <form id="draft-form">
@@ -824,6 +841,8 @@ async function loadDraftRecords(): Promise<void> {
         guiSkuPrefix: metadata.guiSkuPrefix,
         ...(Array.isArray(metadata.ebayPhotos) ? { ebayPhotos: metadata.ebayPhotos } : {}),
         ...(isCropRatio(metadata.cropRatio) ? { cropRatio: metadata.cropRatio } : {}),
+        ...(typeof metadata.outFolder === "string" ? { outFolder: metadata.outFolder } : {}),
+        ...(typeof metadata.originalsFolder === "string" ? { originalsFolder: metadata.originalsFolder } : {}),
         ...(Array.isArray(metadata.tags) ? { tags: metadata.tags.filter((tag) => typeof tag === "string").sort(compareTags) } : {}),
       };
       const present: UploadedPhoto[] = [];
@@ -1004,12 +1023,14 @@ async function handleDraft(req: IncomingMessage, res: ServerResponse): Promise<v
   const platforms = validateClientPlatforms(form.getAll("platforms").map((value) => String(value).trim()));
   const prepId = form.get("prep");
   if (typeof prepId === "string") {
+    let filing = "";
     const record = await preps.handOver(prepId, async (prep) => {
       const saved = await buildItem((dir) => prep.store(dir, 0), notes, platforms, prep.originals, prep.ratio);
       await markInboxUsed(prep.inboxIds);
+      filing = await fileItem(saved, 0, prep.picks);
       return saved;
     });
-    sendJson(res, 200, serializedRecord(record));
+    sendJson(res, 200, { ...serializedRecord(record), filing });
     return;
   }
   const inputs = await uploadedPhotos(form, "Choose at least one photo before building a draft.");
@@ -1028,6 +1049,50 @@ async function uploadedPhotos(form: FormData, noneMessage: string): Promise<Buff
 async function markInboxUsed(ids: string[]): Promise<void> {
   if (!ids.length) return;
   await inbox.markUsed(ids).catch((error) => console.warn(`Could not mark phone photos as used: ${error}`));
+}
+
+/** Sends a saved item's photos where the settings say. Returns what went wrong, or "". */
+async function fileItem(record: DraftRecord, first: number, picks: Parameters<typeof filePhotos>[0]["picks"]): Promise<string> {
+  const { attributes } = record.draft;
+  const now = new Date();
+  const item: Filed = { outFolder: record.outFolder, originalsFolder: record.originalsFolder };
+  const note = await filePhotos({
+    settings: folders,
+    item,
+    values: {
+      // The day here, not in UTC.
+      date: [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-"),
+      brand: attributes.brand ?? "",
+      category: attributes.category ?? "",
+      title: generalListing(record.draft).title,
+      sku: record.ebay?.sku || stableGuiSku(record.draftId, record.guiSkuPrefix),
+    },
+    listed: record.photos.slice(first).map((photo) => photo.path),
+    first,
+    picks,
+    originals: async (ids) => (await inbox.find(ids)).map((photo) => photo.path),
+    written: (paths) => inbox.markPaths(paths),
+  });
+  if (item.outFolder !== record.outFolder || item.originalsFolder !== record.originalsFolder) {
+    Object.assign(record, item);
+    await persistDraft(record);
+  }
+  return note;
+}
+
+async function sendFolders(res: ServerResponse, warning = ""): Promise<void> {
+  sendJson(res, 200, { settings: folders, standardIncoming: phoneFolder(), warning });
+}
+
+async function handleSaveFolders(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const before = incomingFolder();
+  folders = await saveFolderSettings(foldersPath(), await parseJsonBody(req), phoneFolder());
+  let warning = "";
+  if (incomingFolder() !== before) {
+    inbox = createInbox(incomingFolder(), join(DATA_DIR, "inbox.json"));
+    await moveReceiver().catch((error) => { warning = `Saved, but restart the app before sending from the phone: ${error.message}`; });
+  }
+  await sendFolders(res, warning);
 }
 
 /** Writes and saves a new item. `readFrom` is what the writer looks at when that is not the listing's own photos. */
@@ -1510,17 +1575,20 @@ async function handleAddPhotos(req: IncomingMessage, draftId: string, res: Serve
   }
   const form = await parseFormData(req);
   const prepId = form.get("prep");
+  let filing = "";
   if (typeof prepId === "string") {
     await preps.handOver(prepId, async (prep) => {
       record.cropRatio = prep.ratio;
+      const first = record.photos.length;
       await appendPhotos(record, prep.listedCount, prep.store);
       await markInboxUsed(prep.inboxIds);
+      filing = await fileItem(record, first, prep.picks);
     });
   } else {
     const inputs = await uploadedPhotos(form, "Choose at least one photo to add.");
     await appendPhotos(record, inputs.length, (dir, firstIndex) => storePhotos(inputs, dir, firstIndex));
   }
-  sendJson(res, 200, serializedRecord(record));
+  sendJson(res, 200, { ...serializedRecord(record), filing });
 }
 
 /** Reorders a draft's photos; one left out of `order` is removed from the draft (its file stays in the draft's folder). */
@@ -1616,7 +1684,7 @@ async function handleDraftPhoto(res: ServerResponse, draftId: string, indexStr: 
 }
 
 async function handleInbox(res: ServerResponse): Promise<void> {
-  const folder = phoneFolder();
+  const folder = incomingFolder();
   const found = await stat(folder).then((info) => info.isDirectory(), () => false);
   const photos = (await inbox.list()).map(({ id, name, takenAt, earlier, item }) => ({ id, name, takenAt, earlier, item, url: `/api/inbox/photo/${id}` }));
   sendJson(res, 200, { folder, found, photos, phoneError });
@@ -1770,7 +1838,8 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
   await cleanupAbandonedBuilds();
   await loadDraftRecords();
   sales = await openSales(join(DATA_DIR, "sales.json"));
-  inbox = createInbox(phoneFolder(), join(DATA_DIR, "inbox.json"));
+  folders = await loadFolderSettings(foldersPath());
+  inbox = createInbox(incomingFolder(), join(DATA_DIR, "inbox.json"));
   const prepDir = join(DATA_DIR, "prep");
   await rm(prepDir, { recursive: true, force: true });
   preps = createPrepStore(prepDir, prepWorkers.create());
@@ -1830,6 +1899,10 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
       }
       if (method === "GET" && url.pathname === "/api/health") {
         sendJson(res, 200, { ok: true, drafts: drafts.size });
+        return;
+      }
+      if (url.pathname === "/api/folders" && (method === "GET" || method === "PUT")) {
+        await (method === "GET" ? sendFolders(res) : handleSaveFolders(req, res));
         return;
       }
       if (method === "POST" && url.pathname === "/api/settings/clear") {
@@ -1984,13 +2057,20 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
   phoneError = undefined;
   const openPhone = async (wanted = PHONE_PORT): Promise<number> => {
     try {
-      const upload = await startPhoneUpload({ folder: phoneFolder(), key: await ensureAgentKey(phoneKeyPath()), port: wanted });
+      const upload = await startPhoneUpload({ folder: incomingFolder(), key: await ensureAgentKey(phoneKeyPath()), port: wanted });
       phoneUpload = upload;
       return upload.port;
     } catch (error) {
       phoneError = `This app cannot receive from the phone app: ${error instanceof Error ? error.message : error}`;
       throw error;
     }
+  };
+  moveReceiver = async () => {
+    if (!phoneUpload) return;
+    const { port } = phoneUpload;
+    await phoneUpload.close();
+    phoneUpload = undefined;
+    await openPhone(port);
   };
   let closed = false;
   const close = async (): Promise<void> => {

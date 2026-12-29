@@ -251,7 +251,7 @@ and use each listing's **Copy listing** button. The GUI binds to loopback by def
 
 1. **Pick.** New photos in the phone folder (`Downloads\Mobile Devices`, where Windows Phone Link
    saves them) appear by themselves. Click the photos of one item; the order you click is the photo
-   order. **Hide** puts photos with the earlier ones. Loose photos in the folder are only ever read. Photos from
+   order. **Hide** puts photos with the earlier ones. Photos are only read, unless **Settings** says otherwise. Photos from
    anywhere else can be dropped in. Items sent by the phone app (below) come first, each as one group: **Take all**
    picks its photos in the order taken, and the text typed on the phone goes in the notes.
 2. **Prepare.** Nothing is cut out until you press **Cut out checked photos**. Until then (or later) **Add more
@@ -262,6 +262,10 @@ and use each listing's **Copy listing** button. The GUI binds to loopback by def
    a tag lost in a cutout still counts.
 
 **Add photos** on an item uses the same two steps. Photos being prepared are not kept when the app closes.
+
+**Settings** (the gear, top right) sets the incoming folder, an outgoing folder that gets each built item's photos in a
+folder of its own (named from `{date}`, `{brand}`, `{category}`, `{title}`, `{sku}`), and what happens to the originals:
+left there, moved, or overwritten with their cutouts. Overwriting cannot be undone.
 
 #### The phone app
 
@@ -282,7 +286,7 @@ used as they are. Settings, in `.env`:
 
 | Setting | Default |
 | --- | --- |
-| `PHONE_PHOTOS_DIR` | `Downloads\Mobile Devices` in your user folder |
+| `PHONE_PHOTOS_DIR` | `Downloads\Mobile Devices` in your user folder; the Settings page wins |
 | `LISTING_PREP_DIR` | `Documents\projects\listing-prep` in your user folder |
 | `COMFY_HOME` | the first `%LOCALAPPDATA%\ComfyUI\*\ComfyUI` that has a `.venv` |
 

@@ -96,6 +96,12 @@ ipcMain.on("drag-photos", (event, draftId, index) => {
   event.sender.startDrag({ file: files[0], files, icon: icon.resize({ width: 96 }) });
 });
 
+ipcMain.handle("pick-folder", async (event, from) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return null;
+  const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, { defaultPath: from, properties: ["openDirectory", "createDirectory"] });
+  return canceled ? null : filePaths[0];
+});
+
 async function openExternalHttps(url) {
   if (url.startsWith("https:")) await shell.openExternal(url);
 }
@@ -116,6 +122,7 @@ function createWindow(url) {
       contextIsolation: true,
       nodeIntegration: false,
       spellcheck: false,
+      preload: join(here, "panel-preload.cjs"),
     },
   });
   win.once("ready-to-show", () => win.show());

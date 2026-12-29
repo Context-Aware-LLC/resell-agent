@@ -469,7 +469,7 @@ async function buildFromPrep(event) {
     if (token !== state.viewToken) { if (here) showStep('pick'); setStatus('The new item is ready; it is under Items.', 'info'); loadDrafts(); return; }
     renderDraft(payload);
     if (here) { setView('item'); window.scrollTo(0, 0); }
-    setStatus('Item ready. Check the details, then post it.', 'success');
+    setStatus(payload.filing || 'Item ready. Check the details, then post it.', payload.filing ? 'error' : 'success');
     els.publishButton.disabled = false;
     loadDrafts();
   } catch (error) { setStatus('The item was not built: ' + errorText(error) + ' Its photos are still here under New listing.', 'error'); }

@@ -25,6 +25,8 @@ export interface PrepHandover {
   originals: string[];
   listedCount: number;
   inboxIds: string[];
+  /** Every photo in prep order: where it came from and what it was used as. */
+  picks: { inboxId?: string; use: PhotoUse }[];
   ratio: CropRatio;
   store(dir: string, firstIndex: number): Promise<UploadedPhoto[]>;
 }
@@ -359,6 +361,7 @@ export function createPrepStore(root: string, worker: PrepWorker | null) {
           listedCount: listed.length,
           ratio: prep.ratio,
           inboxIds: prep.photos.flatMap((photo) => photo.inboxId ?? []),
+          picks: prep.photos.map(({ inboxId, use }) => ({ inboxId, use })),
           async store(dir, firstIndex) {
             const added: UploadedPhoto[] = [];
             try {

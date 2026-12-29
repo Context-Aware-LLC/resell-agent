@@ -71,8 +71,10 @@ try {
   for (const id of ["draft-photos", "item-general", "item-fields", "sold-searches"]) assert.match(page("item"), new RegExp(`id="${id}"`));
   for (const id of ["listing-cards", "ebay-section", "publish-all", "drafts-list"]) assert.match(page("drafts"), new RegExp(`id="${id}"`));
   assert.doesNotMatch(page("listing"), /publish-all|item-fields/);
+  for (const id of ["folder-incoming", "folder-outgoing", "folder-name", "folder-originals", "folder-move", "settings-panel"]) assert.match(page("settings"), new RegExp(`id="${id}"`), id);
+  assert.match(html, /id="nav-settings"/);
   // New listing: pick, then prepare. The form that builds the item has no file input of its own.
-  for (const id of ["settings-panel", "inbox-grid", "use-photos", "hide-photos", "show-earlier", "photos", "prep-strip", "crop-stage", "crop-box", "cutout-image", "prep-model", "prep-cut", "prep-more", "prep-back", "build-draft"]) {
+  for (const id of ["inbox-grid", "use-photos", "hide-photos", "show-earlier", "photos", "prep-strip", "crop-stage", "crop-box", "cutout-image", "prep-model", "prep-cut", "prep-more", "prep-back", "build-draft"]) {
     assert.match(page("listing"), new RegExp(`id="${id}"`), id);
   }
   const attributes = (name: string) => [...page("listing").matchAll(new RegExp(`data-${name}="([^"]+)"`, "g"))].map((m) => m[1]);

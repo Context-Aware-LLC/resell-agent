@@ -16,6 +16,8 @@ export interface Inbox {
   /** In the order asked; throws if one is gone. */
   find(ids: string[]): Promise<InboxPhoto[]>;
   markUsed(ids: string[]): Promise<void>;
+  /** Marks whatever is at these paths now: a file written over is a new photo to the folder. */
+  markPaths(paths: string[]): Promise<void>;
 }
 
 const EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"]);
@@ -134,6 +136,12 @@ export function createInbox(folder: string, stateFile: string): Inbox {
     async markUsed(wanted) {
       const ids = await usedIds(loose((await scan()) ?? []));
       for (const id of wanted) ids.add(id);
+      await save(ids);
+    },
+    async markPaths(paths) {
+      const photos = (await scan()) ?? [];
+      const ids = await usedIds(loose(photos));
+      for (const photo of photos) if (paths.includes(photo.path)) ids.add(photo.id);
       await save(ids);
     },
   };

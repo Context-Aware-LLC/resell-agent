@@ -2,6 +2,7 @@ import { TAGS_SCRIPT } from "./tags-client.js";
 import { API_PLATFORMS } from "./gui-validation.js";
 import { salesClientScript } from "./sales-client.js";
 import { ITEMS_SCRIPT } from "./items-client.js";
+import { settingsClientScript } from "./settings-client.js";
 import { crumbsClientScript } from "./crumbs-client.js";
 import { prepClientScript } from "./prep-client.js";
 import { DESCRIPTION_LIMITS, PLATFORM_NAMES, type Platform } from "./types.js";
@@ -105,6 +106,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "  document.querySelectorAll('[data-view]').forEach(function (el) { el.hidden = el.dataset.view !== view; });",
     "  var nav = view === 'item' ? 'items' : view;",
     "  document.querySelectorAll('[data-nav]').forEach(function (btn) { if (btn.dataset.nav === nav) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current'); });",
+    "  document.querySelectorAll('.gear').forEach(function (gear) { gear.hidden = view === 'settings'; });",
     "  paintCrumbs();",
     "}",
     "function viewShown(view) { return !document.querySelector('[data-view=\"' + view + '\"]').hidden; }",
@@ -540,7 +542,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "    itemChannel.postMessage(draftId);",
     "    renderDraftPhotos(payload.photos);",
     "    var live = (payload.publishResults || []).some(function (r) { return r.platform === 'ebay' && r.status === 'published'; });",
-    "    setStatus(done + (live ? ' Use Update eBay listing under Drafts & posting to send it to eBay.' : ''), 'success');",
+    "    setStatus(payload.filing || done + (live ? ' Use Update eBay listing under Drafts & posting to send it to eBay.' : ''), payload.filing ? 'error' : 'success');",
     "    loadDrafts();",
     "    return true;",
     "  } catch (error) {",
@@ -1106,6 +1108,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "show(els.publishPanel, false);",
     prepClientScript(),
     crumbsClientScript(),
+    settingsClientScript(),
     salesClientScript(),
     "showStep('pick');",
     "recoverDraft().finally(loadDrafts);",

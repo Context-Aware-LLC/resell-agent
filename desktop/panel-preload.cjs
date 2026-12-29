@@ -3,4 +3,5 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("resellDesktop", {
   dragPhotos: (draftId, index) => ipcRenderer.send("drag-photos", String(draftId), index === null ? null : Number(index)),
+  pickFolder: (from) => ipcRenderer.invoke("pick-folder", String(from)),
 });
