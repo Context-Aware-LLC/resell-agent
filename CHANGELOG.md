@@ -2,6 +2,20 @@
 
 What changed for people using the app. Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.1.0] - 2026-12-28
+
+### Added
+- A Settings page (gear, top right): choose where incoming photos are read from and where finished photos are copied, name the item folders, and keep, move or overwrite the originals.
+- Send photos from the phone app, sorted by item with what you typed on the phone.
+- Tags on items, with ready-made choices, to filter and sort.
+- Bring in eBay listings made outside the app.
+- Agents can add items and photos, and record listings posted by hand.
+- A breadcrumb trail for going back up a page.
+
+### Changed
+- Items opens as a details table with real posted dates.
+- The API key and eBay settings moved from New listing to Settings.
+
 ## [0.1.0] - 2026-12-26
 
 ### Added
