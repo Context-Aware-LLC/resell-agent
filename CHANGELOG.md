@@ -5,6 +5,12 @@ What changed for people using the app. Format based on [Keep a Changelog](https:
 ## [0.1.0] - 2026-12-30
 
 ### Added
+- Photos that come in sideways or upside down are turned upright when the app is fairly sure. It does not level a slight tilt.
+- Saving an item keeps a copy of its original photos and how they were turned, for training a better model later.
+
+## [0.1.0] - 2026-12-30
+
+### Added
 - Delete an item from its page, and optionally send its original photos to the Recycle Bin.
 - Open the side panel from the posting page.
 
