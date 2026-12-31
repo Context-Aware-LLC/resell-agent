@@ -1005,6 +1005,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "  window.open('/panel?id=' + encodeURIComponent(state.draftId), 'resell-panel', 'popup,width=360,height=900');",
     "}",
     "document.getElementById('open-panel').addEventListener('click', openPanel);",
+    "document.getElementById('open-panel-post').addEventListener('click', openPanel);",
     "// Coming back to the app picks up edits made in the browser panel.",
     "async function syncItem() {",
     "  var draftId = state.draftId;",

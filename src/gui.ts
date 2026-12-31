@@ -652,7 +652,10 @@ ${PREP_CSS}${TAGS_CSS}${ITEMS_CSS}${CRUMBS_CSS}${SETTINGS_CSS}
       <section id="publish-panel" class="card" hidden>
         <div class="drafts-head">
           <div><span class="eyebrow">Post</span><h2 id="draft-meta"></h2></div>
-          <button id="edit-item" class="secondary small" type="button">Edit item</button>
+          <div class="copy-actions">
+            <button id="open-panel-post" class="secondary small" type="button">Side panel</button>
+            <button id="edit-item" class="secondary small" type="button">Edit item</button>
+          </div>
         </div>
         <div id="copy-mode-note" class="form-note copy-mode-note" hidden><strong>Copy/paste mode.</strong> eBay was not selected, so no eBay credentials or eBay comps were used. Set a price manually if needed, then use each platform's <strong>Copy listing</strong> button to paste the title, description, price, and condition into its marketplace.</div>
         <div id="listing-cards" class="listing-grid"></div>
