@@ -2,6 +2,13 @@
 
 What changed for people using the app. Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Added
+- A sale watcher (`npm run watch-sales`): when an item sells on Depop, Poshmark, Mercari or eBay, it ends the item's
+  eBay listing and emails you where else it is still up, within about a minute. Setup is in `docs/sale-watch.md`.
+- Items show an eBay listing the watcher ended as Ended.
+
 ## [0.1.0] - 2026-12-30
 
 ### Added

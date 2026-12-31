@@ -735,7 +735,7 @@ export function buildGuiScript(boot: GuiBootState): string {
     "  } catch (error) { setStatus(String(error && error.message ? error.message : error), 'error'); }",
     "  finally { if (els.ebayExchangeButton) els.ebayExchangeButton.disabled = false; }",
     "}",
-    "var MARKET_LABELS = { published: 'Published', unknown: 'Unknown', error: 'Error', not_posted: 'Not posted', held: 'Held', none: 'None' };",
+    "var MARKET_LABELS = { published: 'Published', unknown: 'Unknown', error: 'Error', not_posted: 'Not posted', held: 'Held', ended: 'Ended', none: 'None' };",
     `var PLATFORM_LABELS = ${escapeJsonForScript(PLATFORM_NAMES)};`,
     "function marketChip(market) {",
     "  var kind = MARKET_LABELS[market.state] ? market.state : 'error';",

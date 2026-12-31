@@ -23,7 +23,7 @@ export interface StoredGuiDraft {
   ebay?: { quantity?: number };
 }
 
-export type MarketState = "published" | "unknown" | "error" | "not_posted" | "held" | "none";
+export type MarketState = "published" | "unknown" | "error" | "not_posted" | "held" | "ended" | "none";
 
 export interface DraftListRow {
   draftId: string;
@@ -41,6 +41,7 @@ export interface DraftListRow {
 }
 
 function marketState(result: PlatformPublishResult | undefined): MarketState {
+  if (result?.status === "published" && result.endedAt) return "ended";
   switch (result?.status) {
     case undefined:
     case "skipped":

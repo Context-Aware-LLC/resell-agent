@@ -24,6 +24,7 @@ import { draftFromListing, listingPhotos } from "./ebay/import.js";
 import type { EbayActivity } from "./ebay/activity.js";
 import { readLiveListing } from "./ebay/live.js";
 import { readEbayOrders } from "./ebay/orders.js";
+import { endEbayListing, type EndOutcome } from "./ebay/end.js";
 import { cfg } from "./config.js";
 import { openSales, SALE_MARKETS, type SalesStore } from "./sales.js";
 import { applyMark, CliError, settleFill, type MarkAction } from "./draft-file.js";
@@ -1482,6 +1483,23 @@ async function markListed(record: DraftRecord, listing: HandListing): Promise<vo
   await persistDraft(record);
 }
 
+/** Ends the item's eBay listing because it sold somewhere else, and notes it so the app no longer counts it as up. */
+async function endEbaySoldElsewhere(record: DraftRecord): Promise<EndOutcome> {
+  if (activePublishes.has(record.draftId)) throw new HttpError(409, "That item is being published. Wait for that to finish.");
+  const listing = record.publishResults.find((r) => r.platform === "ebay" && r.status === "published" && !r.endedAt);
+  if (!listing) throw new HttpError(409, "That item is not listed on eBay.");
+  const env = cfg.env === "production" ? "production" : "sandbox";
+  if ((listing.env ?? "production") !== env) throw new HttpError(409, `That eBay listing is in eBay's other environment, not ${env}.`);
+  const outcome = await endEbayListing(listing);
+  if (outcome.ended) {
+    const endedAt = new Date().toISOString();
+    record.publishResults = record.publishResults.map((r) => (r === listing ? { ...r, endedAt } : r));
+    record.updatedAt = endedAt;
+    await persistDraft(record);
+  }
+  return outcome;
+}
+
 /** Keeps the date eBay gives for a listing whose posting the app did not record. */
 async function savePostedDates(items: Record<string, { listingKey: string; data: EbayActivity | null }>): Promise<void> {
   for (const [draftId, { listingKey, data }] of Object.entries(items)) {
@@ -2123,6 +2141,7 @@ export async function startGui(
       setTags: (draftId, tags) => setTags(drafts.get(draftId)!, tags),
       addItem, markListed: (draftId, listing) => markListed(drafts.get(draftId)!, listing),
       addPhotos: (draftId, inputs) => appendPhotos(drafts.get(draftId)!, inputs.length, (dir, firstIndex) => storePhotos(inputs, dir, firstIndex)),
+      endEbay: (draftId) => endEbaySoldElsewhere(drafts.get(draftId)!),
       prep: {
         preps: () => preps, inbox: () => inbox,
         build: async (prepId, notes) => {

@@ -52,6 +52,8 @@ export interface PlatformPublishResult {
   attemptId?: string;
   /** When the listing went up. Absent or null where nobody knows; eBay is asked for its own. */
   postedAt?: string | null;
+  /** When the app ended this listing because the item sold somewhere else. Not for sale there since. */
+  endedAt?: string;
 }
 
 export interface PublishRunResult {

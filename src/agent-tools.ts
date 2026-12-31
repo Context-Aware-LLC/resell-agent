@@ -1,8 +1,10 @@
 // What an agent can do in the app, as plain functions. src/mcp.ts describes them to agents and passes calls here.
-// All of it is about records on this computer: nothing here posts, changes or ends a listing.
+// All of it is about records on this computer, with one exception: end_ebay_sold_elsewhere ends the eBay listing of an item
+// that sold on another marketplace. Only the sale watcher (src/watch-sales.ts) calls it; the MCP connector does not offer it.
 import { readFile, stat } from "node:fs/promises";
 import { agentPrepTools, type AgentPrepApp } from "./agent-prep.js";
 import { isAbsolute } from "node:path";
+import type { EndOutcome } from "./ebay/end.js";
 import { activeListings } from "./ebay/live.js";
 import type { DraftListRow } from "./gui-drafts.js";
 import type { EbayOrderLine } from "./ebay/orders.js";
@@ -42,6 +44,8 @@ export interface AgentApp {
   /** Records that an item is up on a marketplace Sam posts to by hand. */
   markListed(draftId: string, listing: HandListing): Promise<void>;
   addPhotos(draftId: string, inputs: Buffer[]): Promise<void>;
+  /** Ends the item's live eBay listing and notes when, because it sold somewhere else. */
+  endEbay(draftId: string): Promise<EndOutcome>;
   prep: AgentPrepApp;
 }
 
@@ -278,6 +282,19 @@ export function agentTools(app: AgentApp): Record<string, (args: Args) => Promis
       return { sales: app.sales.list({ from: day(args.from), to: day(args.to), marketplace: args.marketplace as string | undefined, undone: args.includeUndone === true }) };
     },
     sales_summary: async (args) => app.sales.summary({ from: day(args.from), to: day(args.to) }),
+    async end_ebay_sold_elsewhere(args) {
+      const item = itemOf(args);
+      const marketplace = String(args.marketplace);
+      if (!Object.hasOwn(SALE_MARKETS, marketplace) || marketplace === "ebay") throw new HttpError(400, "marketplace must be where it sold, other than eBay.");
+      // Another copy may still be for sale, so only Sam can say the listing should go.
+      if (item.several) throw new HttpError(409, "That item is listed in more than one copy, so its eBay listing stays up.");
+      const sale = app.sales.forItem(item.draftId);
+      if (sale && sale.marketplace !== marketplace) {
+        throw new HttpError(409, `That item is recorded as sold on ${SALE_MARKETS[sale.marketplace]}, not ${SALE_MARKETS[marketplace as keyof typeof SALE_MARKETS]}.`);
+      }
+      if (!item.publishResults.some((r) => r.platform === "ebay" && r.status === "published" && !r.endedAt)) return { ended: false, notListed: true };
+      return app.endEbay(item.draftId);
+    },
   };
 }
 
