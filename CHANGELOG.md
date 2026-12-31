@@ -4,6 +4,16 @@ What changed for people using the app. Format based on [Keep a Changelog](https:
 
 ## [0.1.0] - 2026-12-30
 
+### Added
+- Delete an item from its page, and optionally send its original photos to the Recycle Bin.
+- Open the side panel from the posting page.
+
+### Changed
+- Used items are priced at least 20% under what they sell for new.
+- Listings say nothing about flaws when there are none, never mention missing measurements, and give buyers no advice.
+
+## [0.1.0] - 2026-12-30
+
 ### Changed
 - Listings give measurements and material only when you noted them or a label shows them.
 - Only damage a buyer would care about is listed as a flaw.
