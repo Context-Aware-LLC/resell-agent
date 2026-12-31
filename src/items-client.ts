@@ -47,11 +47,16 @@ function itemQty(row) {
   if (row.sale && row.quantity <= 1) return 0;
   return typeof row.liveQuantity === 'number' ? row.liveQuantity : row.quantity;
 }
+// The markets it is up on, or may be.
+function itemMarkets(row) {
+  return (row.markets || []).filter(function (m) { return m.state === 'published' || m.state === 'unknown'; }).sort(function (a, b) { return a.platform.localeCompare(b.platform); });
+}
 function orderItems(rows, order) {
   var value = function (row) {
     if (order.key === 'item') return itemName(row).toLowerCase();
     if (order.key === 'price') return row.price > 0 ? row.price : null;
     if (order.key === 'qty') return itemQty(row);
+    if (order.key === 'markets') return itemMarkets(row).map(function (m) { return m.platform; }).join(' ') || null;
     return postedTime(row) || null;
   };
   return rows.slice().sort(function (a, b) {
@@ -77,8 +82,8 @@ function itemsTable(rows) {
     var on = itemsOrder.key === key;
     return '<th scope="col"' + (cls ? ' class="' + cls + '"' : '') + (on ? ' aria-sort="' + (itemsOrder.down ? 'descending' : 'ascending') + '"' : '') + '><button type="button" data-items-sort="' + key + '">' + label + (on ? (itemsOrder.down ? ' &#9662;' : ' &#9652;') : '') + '</button></th>';
   };
-  return '<table class="table items-table"><thead><tr>' + head('item', 'Item') + head('price', 'Price', 'num') + '<th scope="col">Markets</th>' + head('posted', 'Posted') + head('qty', 'Qty', 'num') + '</tr></thead><tbody>' + rows.map(function (row) {
-    var markets = (row.markets || []).filter(function (m) { return m.state === 'published' || m.state === 'unknown'; });
+  return '<table class="table items-table"><thead><tr>' + head('item', 'Item') + head('price', 'Price', 'num') + head('markets', 'Markets') + head('posted', 'Posted') + head('qty', 'Qty', 'num') + '</tr></thead><tbody>' + rows.map(function (row) {
+    var markets = itemMarkets(row);
     var time = postedTime(row);
     var live = markets.some(function (m) { return m.state === 'published'; });
     return '<tr><td><button type="button" class="item-link" data-item-open="' + escapeHtml(row.draftId) + '" title="' + escapeHtml(row.title) + '">' + escapeHtml(itemName(row)) + '</button><div class="item-activity"></div></td>' +
@@ -116,7 +121,7 @@ document.getElementById('items-grid').addEventListener('click', function (event)
   var button = event.target.closest('[data-items-sort]');
   if (!button) return;
   var key = button.dataset.itemsSort;
-  itemsOrder = { key: key, down: itemsOrder.key === key ? !itemsOrder.down : key !== 'item' };
+  itemsOrder = { key: key, down: itemsOrder.key === key ? !itemsOrder.down : key !== 'item' && key !== 'markets' };
   repaintItems();
   document.querySelector('[data-items-sort="' + key + '"]').focus();
 });

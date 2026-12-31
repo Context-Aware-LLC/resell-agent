@@ -14,7 +14,7 @@ const fn = (name: string): string => {
 };
 const line = (text: string): string => lines.find((l) => l.startsWith(text))!;
 const vars = ["var PRESET_TAGS", "var PRESET_KEYS", "var TOP_TAG_KEYS", "var MARKET_ICONS", "var PLATFORM_LABELS", "var itemsOrder"].map(line).join("\n");
-const names = ["itemName", "postedTime", "itemQty", "orderItems", "itemsTable", "takeLiveValues"];
+const names = ["itemName", "postedTime", "itemQty", "itemMarkets", "orderItems", "itemsTable", "takeLiveValues"];
 const page = new Function(
   `${vars}\n${["tagKey", "compareTags", "rowTags", "escapeHtml", "safeHttpUrl", "shortDate", "marketIcon", ...names].map(fn).join("\n")}\nreturn { ${names.join(", ")} };`
 )() as Record<string, (...args: any[]) => any>;
@@ -43,6 +43,12 @@ const ids = (down: boolean) => page.orderItems([never, old, fresh], { key: "post
 assert.deepEqual(ids(true), ["fresh", "old", "never"]);
 assert.deepEqual(ids(false), ["old", "fresh", "never"]);
 
+// Markets go by name, a listing on two after the first alone; on none sorts last both ways.
+const on = (draftId: string, ...platforms: string[]) => item({ draftId, markets: platforms.map((platform) => ({ platform, state: "published" })) });
+const byMarket = (down: boolean) => page.orderItems([never, on("e", "ebay"), on("ed", "ebay", "depop"), on("d", "depop")], { key: "markets", down }).map((r: { draftId: string }) => r.draftId);
+assert.deepEqual(byMarket(false), ["d", "ed", "e", "never"]);
+assert.deepEqual(byMarket(true), ["e", "ed", "d", "never"]);
+
 // The row: the name opens the item, and the icon links to the post.
 const html = page.itemsTable([fresh, item({ title: "<b>", tags: [], markets: [{ platform: "depop", state: "unknown" }] })]) as string;
 assert.match(html, /data-item-open="fresh"[^>]*>Eileen Fisher Boots</);
@@ -50,7 +56,7 @@ assert.match(html, /<a href="https:\/\/www\.ebay\.com\/itm\/1" target="_blank"[^
 assert.match(html, /Depop: needs confirmation/);
 assert.match(html, /Not posted/);
 assert.doesNotMatch(html, /<b>/);
-assert.deepEqual([...html.matchAll(/data-items-sort="(\w+)"/g)].map((m) => m[1]), ["item", "price", "posted", "qty"]);
+assert.deepEqual([...html.matchAll(/data-items-sort="(\w+)"/g)].map((m) => m[1]), ["item", "price", "markets", "posted", "qty"]);
 
 // eBay's values fill in once.
 const row = item({ markets: [ebay()] });
