@@ -25,7 +25,9 @@ const SYSTEM = `You write second-hand resale listings. Given item attributes and
 write a listing for the requested platform. State condition and flaws honestly.
 Never invent details not present in the attributes. Say nothing about the seller, their home,
 smoking or pets, and never put the price in the description. When the
-attributes give no measurements, do not mention measurements at all. Reply with ONLY the JSON the user message asks for.`;
+attributes give no measurements, do not mention measurements at all. When they list no
+flaws, say nothing about flaws or damage, not even that there are none. Give the buyer no advice,
+instructions or requests: nothing to check, compare, ask or message about. Reply with ONLY the JSON the user message asks for.`;
 const REPLY = `Reply with ONLY JSON: { "title": string, "description": string }`;
 
 /** Cuts at the last sentence or paragraph end that fits; a hard cut only when there is none. */
