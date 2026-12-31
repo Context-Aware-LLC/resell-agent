@@ -39,8 +39,9 @@ export function modelConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
   }
 }
 
-export async function complete(system: string, messages: Msg[], maxTokens = 1000): Promise<string> {
-  if (useSubscription()) return completeWithClaudeCode(system, messages);
+/** `web`: the model may search and read web pages to answer. */
+export async function complete(system: string, messages: Msg[], maxTokens = 1000, options: { web?: boolean } = {}): Promise<string> {
+  if (useSubscription()) return completeWithClaudeCode(system, messages, options);
   const res = await fetch(messagesEndpoint(), {
     method: "POST",
     headers: {
@@ -48,7 +49,9 @@ export async function complete(system: string, messages: Msg[], maxTokens = 1000
       "anthropic-version": "2023-06-01",
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL?.trim() || "claude-sonnet-5-5", max_tokens: maxTokens, system, messages }),
+    body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL?.trim() || "claude-sonnet-5-5", max_tokens: maxTokens, system, messages,
+      ...(options.web ? { tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 6 }] } : {}),
+    }),
   });
   if (!res.ok) throw new Error(`anthropic ${res.status}: ${await res.text()}`);
 

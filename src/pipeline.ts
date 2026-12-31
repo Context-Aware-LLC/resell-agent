@@ -16,6 +16,7 @@ import { getBingVisualGuess } from "./bing-visual.js";
 import { matchBrand } from "./brandvision.js";
 import { withLookups } from "./item-fields.js";
 import { getRetail } from "./retail.js";
+import { findNewPrice, holdUnderNew } from "./new-price.js";
 import { validPackageWeightLb } from "./publish.js";
 import type { Comp, ItemAttributes, DraftBundle, Platform } from "./types.js";
 
@@ -91,13 +92,18 @@ export async function buildDraft(
   ].filter(Boolean);
   const read = await extractAttributes(photoPaths, notes, leads.join("; ") || undefined);
 
-  const [comps, retail] = await Promise.all([
+  const [comps, listed, found] = await Promise.all([
     gatherComps(read, platforms),
     getRetail(read),
+    findNewPrice(read),
   ]);
+  // The price it sells for new is the better "original retail" than any search snippet.
+  const retail = found
+    ? [{ retailer: new URL(found.url).hostname.replace(/^www\./, ""), price: found.price, currency: "USD", url: found.url }]
+    : listed;
   const attributes = withLookups(read, retail);
 
-  const price = resolvePrice(comps, attributes, retail);
+  const price = holdUnderNew(resolvePrice(comps, attributes, retail), found);
   const comparison = compareByPlatform(comps);
 
   const [general, ...listings] = await Promise.all([

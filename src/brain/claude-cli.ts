@@ -46,7 +46,9 @@ export function toUserContent(messages: Msg[]): Block[] {
   ]);
 }
 
-export function cliArgs(systemFile: string, model: string): string[] {
+const WEB_TOOLS = "WebSearch,WebFetch";
+
+export function cliArgs(systemFile: string, model: string, web = false): string[] {
   return [
     "-p",
     "--input-format", "stream-json",
@@ -54,7 +56,8 @@ export function cliArgs(systemFile: string, model: string): string[] {
     "--verbose",
     "--system-prompt-file", systemFile,
     "--model", model,
-    "--tools", "",
+    "--tools", web ? WEB_TOOLS : "",
+    ...(web ? ["--allowedTools", WEB_TOOLS] : []),
     "--setting-sources", "",
     "--strict-mcp-config",
     "--settings", JSON.stringify({ disableAllHooks: true }),
@@ -100,7 +103,7 @@ export function readResult(stdout: string): ResultEvent {
 }
 
 /** The CLI sets its own output budget, so there is no max_tokens to pass. */
-export async function completeWithClaudeCode(system: string, messages: Msg[]): Promise<string> {
+export async function completeWithClaudeCode(system: string, messages: Msg[], options: { web?: boolean } = {}): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), "resell-claude-"));
   const systemFile = join(dir, "system.txt");
   writeFileSync(systemFile, system, "utf8");
@@ -108,7 +111,7 @@ export async function completeWithClaudeCode(system: string, messages: Msg[]): P
   const input = JSON.stringify({ type: "user", message: { role: "user", content: toUserContent(messages) } }) + "\n";
   try {
     const stdout = await new Promise<string>((resolve, reject) => {
-      const child = spawn(claudeExecutable(), cliArgs(systemFile, model), { cwd: dir, env: cliEnv(), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+      const child = spawn(claudeExecutable(), cliArgs(systemFile, model, options.web), { cwd: dir, env: cliEnv(), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
       let out = "";
       let err = "";
       const timer = setTimeout(() => { child.kill(); reject(new Error(`claude CLI timed out after ${TIMEOUT_MS / 1000}s`)); }, TIMEOUT_MS);
