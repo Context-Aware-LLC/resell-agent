@@ -77,8 +77,9 @@ globalThis.fetch = async (input, options) => {
   }] });
 };
 
-const { startGui, prepWorkers, draftBuilder } = await import("./gui.js");
+const { startGui, prepWorkers, draftBuilder, orienters } = await import("./gui.js");
 // The cutout tool hands the photo back as it is, and the writer keeps the notes it was given.
+orienters.create = () => null;
 prepWorkers.create = () => ({
   cut: async (request) => { await sharp(request.photo).png().toFile(request.out); return { crop: null, suggested: null, note: "" }; },
   close: async () => {},

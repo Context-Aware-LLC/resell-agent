@@ -33,6 +33,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
     "fast-xml-parser": "^5.12.1",
+    "onnxruntime-node": "1.30.0",
     "playwright-core": "^1.62.1",
     "sharp": "^0.35.5",
     "zod": "^4.6.7"
@@ -75,16 +76,17 @@
       "!node_modules/@imgly/**",
       "!node_modules/@xenova/**",
       "!node_modules/@huggingface/**",
-      "!node_modules/onnxruntime-node/**",
       "!node_modules/onnxruntime-web/**",
-      "!node_modules/onnxruntime-common/**",
       "!node_modules/onnx-proto/**",
-      "!node_modules/@types/**"
+      "!node_modules/@types/**",
+      "!node_modules/onnxruntime-node/bin/**",
+      "node_modules/onnxruntime-node/bin/napi-v6/${platform}/${arch}/**"
     ],
     "asar": true,
     "asarUnpack": [
       "**/node_modules/sharp/**",
-      "**/*.node"
+      "**/*.node",
+      "**/node_modules/onnxruntime-node/**"
     ],
     "npmRebuild": true,
     "electronLanguages": [

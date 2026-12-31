@@ -52,6 +52,8 @@ import { allTags, cleanTags, compareTags } from "./tags.js";
 import { sortSelect, TAGS_CSS } from "./tags-client.js";
 import { createPrepStore, isCropRatio, type CropRatio, type PrepSource, type PrepStore } from "./prep.js";
 import { INBOX_HTML, PREP_CSS, PREPARE_HTML } from "./prep-client.js";
+import { createOrienter, type Orienter } from "./orientation.js";
+import { createOrientationKeeper } from "./orientation-set.js";
 import { createPrepWorker, findPrepCommand, type PrepWorker } from "./prep-worker.js";
 import { PLATFORM_NAMES, type DraftBundle, type Platform } from "./types.js";
 
@@ -106,6 +108,10 @@ export const prepWorkers = {
     const command = findPrepCommand();
     return command && createPrepWorker(command);
   },
+};
+/** What turns sideways photos upright. An object so tests can swap it. */
+export const orienters = {
+  create: (dir: string): Orienter | null => createOrienter(dir),
 };
 /** Drafts Sam deleted this process: a save still in flight for one must not re-create its folder. */
 const deletedDrafts = new Set<string>();
@@ -1914,7 +1920,10 @@ export async function startGui(
   inbox = createInbox(incomingFolder(), join(DATA_DIR, "inbox.json"));
   const prepDir = join(DATA_DIR, "prep");
   await rm(prepDir, { recursive: true, force: true });
-  preps = createPrepStore(prepDir, prepWorkers.create());
+  preps = createPrepStore(prepDir, prepWorkers.create(), {
+    orient: orienters.create(join(DATA_DIR, "models")),
+    keep: createOrientationKeeper(join(DATA_DIR, "orientation-set")),
+  });
   const startedPreps = preps;
   const boot = bootState();
   const readActivity = createItemActivityReader();

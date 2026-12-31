@@ -11,8 +11,9 @@ process.env.GUI_DATA_DIR = join(root, "data");
 process.env.PHONE_PHOTOS_DIR = join(root, "standard");
 process.env.GUI_ALLOW_REMOTE = "";
 process.env.GUI_HOST = "";
-const { startGui, draftBuilder, prepWorkers } = await import("./gui.js");
+const { startGui, draftBuilder, prepWorkers, orienters } = await import("./gui.js");
 
+orienters.create = () => null;
 prepWorkers.create = () => null;
 draftBuilder.build = (async () => ({
   attributes: { productName: "Thing", brand: "Kyodan", category: "Jacket" }, price: { suggested: 1 }, comps: [], comparison: [], retail: [], listings: [],

@@ -3,6 +3,8 @@ import { copyFile, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { fitRatio, turnBox } from "./crop-box.js";
+import type { Guess, Orienter } from "./orientation.js";
+import type { KeptPhoto } from "./orientation-set.js";
 import {
   GUI_MAX_PHOTO_COUNT, GUI_MAX_TOTAL_PHOTO_BYTES, HttpError, photoFile, storePhoto, storePhotos, type UploadedPhoto,
 } from "./photo-store.js";
@@ -53,6 +55,9 @@ interface StoredPhoto extends Omit<PrepPhoto, "originalUrl" | "cutoutUrl"> {
   base: string;
   path: string;
   turns: number;
+  /** What the orientation model said as the photo came in, and whether anyone turned it afterwards. */
+  guess: Guess | null;
+  byHand: boolean;
   /** Goes up with every change that needs a new cut; a result for an older one is thrown away. */
   revision: number;
   cutout: string | null;
@@ -84,7 +89,16 @@ function parseCrop(value: unknown, [width, height]: [number, number]): Box | nul
   throw new HttpError(400, "The crop must be a box inside the photo.");
 }
 
-export function createPrepStore(root: string, worker: PrepWorker | null) {
+/** Under this the model's answer is not acted on: at 0.8 it turned no upright photo in the 2026-12-30 test. */
+const SURE = 0.8;
+
+export interface PrepOptions {
+  orient?: Orienter | null;
+  /** Takes each original and how it ended up turned, once an item has been saved from them. */
+  keep?: (photos: KeptPhoto[]) => Promise<void>;
+}
+
+export function createPrepStore(root: string, worker: PrepWorker | null, { orient, keep }: PrepOptions = {}) {
   const preps = new Map<string, Prep>();
   let cutting = false;
   let closed = false;
@@ -190,18 +204,18 @@ export function createPrepStore(root: string, worker: PrepWorker | null) {
     return run;
   }
 
-  async function turn(prep: Prep, photo: StoredPhoto, step: number): Promise<void> {
+  async function turn(dir: string, photo: StoredPhoto, step: number): Promise<void> {
     const turns = (photo.turns + step + 4) % 4;
     let path = photo.base;
     if (turns) {
-      path = join(prep.dir, `${photo.id}-turn-${turns}.jpg`);
+      path = join(dir, `${photo.id}-turn-${turns}.jpg`);
       const sharp = (await import("sharp")).default;
       await sharp(photo.base).rotate(turns * 90).jpeg({ quality: 90 }).toFile(path);
     }
     const before = photo.size;
     photo.turns = turns;
     photo.path = path;
-    photo.size = [before[1], before[0]];
+    photo.size = step % 2 ? [before[1], before[0]] : before;
     photo.suggested = photo.suggested && turnBox(photo.suggested, before, step);
     const ratio = RATIOS[photo.ratio];
     const turned = photo.manual && photo.crop ? turnBox(photo.crop, before, step) : null;
@@ -224,7 +238,8 @@ export function createPrepStore(root: string, worker: PrepWorker | null) {
 
     let recut = false;
     if (has("turn")) {
-      await turn(prep, photo, body.turn as number);
+      await turn(prep.dir, photo, body.turn as number);
+      photo.byHand = true;
       recut = true;
     }
     photo.ratio = ratioName;
@@ -256,6 +271,21 @@ export function createPrepStore(root: string, worker: PrepWorker | null) {
     if (recut) queue(photo);
   }
 
+  /** Turns the photos the model is sure are not upright. One that cannot be turned stays as it came. */
+  async function upright(dir: string, photos: StoredPhoto[]): Promise<void> {
+    if (!orient) return;
+    for (const photo of photos) {
+      try {
+        photo.guess = await orient(photo.base);
+        if (!photo.guess?.turns || photo.guess.confidence < SURE) continue;
+        await turn(dir, photo, photo.guess.turns);
+        photo.ratio = fits(photo.size, photo.ratio) ? photo.ratio : "free";
+      } catch (error) {
+        console.warn(`Could not turn a photo: ${error instanceof Error ? error.message : error}`);
+      }
+    }
+  }
+
   /** Stores photos in the prep's folder, numbered after the ones already there. */
   async function load(sources: PrepSource[], dir: string, before: StoredPhoto[], ratio: CropRatio): Promise<StoredPhoto[]> {
     if (before.length + sources.length > GUI_MAX_PHOTO_COUNT) throw new HttpError(413, `Choose no more than ${GUI_MAX_PHOTO_COUNT} photos.`);
@@ -265,14 +295,16 @@ export function createPrepStore(root: string, worker: PrepWorker | null) {
       let total = 0;
       for (const path of [...before.map((photo) => photo.base), ...stored.map((photo) => photo.path)]) total += (await stat(path)).size;
       if (total > GUI_MAX_TOTAL_PHOTO_BYTES) throw new HttpError(413, "The photos exceed the total size limit.");
-      return await Promise.all(stored.map(async ({ path }, i): Promise<StoredPhoto> => {
+      const photos = await Promise.all(stored.map(async ({ path }, i): Promise<StoredPhoto> => {
         const { width, height } = await sharp(path).metadata();
         const size: [number, number] = [width, height];
         return {
-          id: `p${before.length + i + 1}`, base: path, path, turns: 0, size, state: worker ? "idle" : "done", use: worker ? "cutout" : "original",
+          id: `p${before.length + i + 1}`, base: path, path, turns: 0, guess: null, byHand: false, size, state: worker ? "idle" : "done", use: worker ? "cutout" : "original",
           crop: null, suggested: null, manual: false, ratio: fits(size, ratio) ? ratio : "free", note: "", revision: 0, cutout: null, fellBack: false, inboxId: sources[i].inboxId,
         };
       }));
+      await upright(dir, photos);
+      return photos;
     } catch (error) {
       for (const { path } of stored) await rm(path, { force: true });
       throw error;
@@ -384,6 +416,9 @@ export function createPrepStore(root: string, worker: PrepWorker | null) {
           },
         });
         preps.delete(id);
+        // The item is saved by now: losing a training copy is not worth failing it.
+        await keep?.(prep.photos.map(({ base, turns, guess, byHand }) => ({ base, turns, guess, byHand })))
+          .catch((error) => console.warn(`Could not keep photos for training: ${error}`));
         await rm(prep.dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
         return result;
       } finally {

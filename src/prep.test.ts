@@ -1,10 +1,11 @@
 // Preps over HTTP: cutting, changing, and building an item from one. The cutout tool and the writer are fakes the test controls.
 import assert from "node:assert";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import sharp from "sharp";
+import type { Guess } from "./orientation.js";
 import type { PrepView } from "./prep.js";
 import type { CutRequest, CutResult } from "./prep-worker.js";
 
@@ -15,7 +16,7 @@ process.env.GUI_DATA_DIR = data;
 process.env.PHONE_PHOTOS_DIR = phone;
 process.env.GUI_ALLOW_REMOTE = "";
 process.env.GUI_HOST = "";
-const { startGui, draftBuilder, prepWorkers, activePublishes } = await import("./gui.js");
+const { startGui, draftBuilder, prepWorkers, orienters, activePublishes } = await import("./gui.js");
 
 type Color = "red" | "green" | "blue" | "white" | "black";
 /** The nearest plain color of an image file or its bytes. */
@@ -42,6 +43,14 @@ prepWorkers.create = () => canCut ? {
   }),
   close: async () => { workerClosed++; },
 } : null;
+
+/** What the fake orientation model says about the next photos, in the order they come in. */
+let guesses: (Guess | null | Error)[] = [];
+orienters.create = () => async () => {
+  const next = guesses.shift() ?? null;
+  if (next instanceof Error) throw next;
+  return next;
+};
 
 let builds: { colors: Color[]; notes: string }[] = [];
 let buildError: Error | null = null;
@@ -431,4 +440,33 @@ test("a restart sweeps preps, keeps items, and without the cutout tool items bui
   assert.equal(made.status, 200, made.body.error);
   assert.deepEqual(await itemColors(made.body), ["red", "blue"]);
   assert.equal(asked.length, 0);
+});
+
+test("a photo the model is sure about comes in turned, and no other", async () => {
+  guesses = [{ turns: 1, confidence: 0.8 }, { turns: 2, confidence: 0.99 }, { turns: 1, confidence: 0.79 }, new Error("broken")];
+  const prep = await hold("red", "blue", "green", "white");
+  assert.deepEqual(prep.photos.map((p) => p.size), [[600, 900], [900, 600], [900, 600], [900, 600]]);
+  assert.deepEqual(prep.photos.map((p) => p.originalUrl.split("v=")[1]), ["1", "2", "0", "0"]);
+  const turned = await sharp(await bytes(prep.photos[0].originalUrl)).metadata();
+  assert.deepEqual([turned.width, turned.height], [600, 900]);
+});
+
+test("saving an item keeps each original as it came in, with how it ended up turned", async () => {
+  const set = join(data, "orientation-set");
+  rmSync(set, { recursive: true, force: true });
+  guesses = [{ turns: 1, confidence: 0.9 }, { turns: 3, confidence: 0.9 }];
+  const prep = await hold("red", "blue");
+  assert.equal((await patch(prep, 1, { turn: 1 })).status, 200);
+  for (const index of [0, 1]) await patch(prep, index, { use: "original" });
+  assert.equal((await build(prep.id)).status, 200);
+  const records = readdirSync(set).filter((name) => name.endsWith(".json")).map((name) => JSON.parse(readFileSync(join(set, name), "utf8")));
+  records.sort((a, b) => a.turns - b.turns);
+  assert.deepEqual(records.map(({ turns, guess, byHand }) => ({ turns, guess, byHand })), [
+    { turns: 0, guess: { turns: 3, confidence: 0.9 }, byHand: true },
+    { turns: 1, guess: { turns: 1, confidence: 0.9 }, byHand: false },
+  ]);
+  for (const record of records) {
+    const { width, height } = await sharp(join(set, record.file)).metadata();
+    assert.deepEqual([width, height], [900, 600]);
+  }
 });

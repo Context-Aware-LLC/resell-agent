@@ -261,6 +261,12 @@ and use each listing's **Copy listing** button. The GUI binds to loopback by def
    and **Leave out**. The listing gets what you choose; the writer always reads the originals, so
    a tag lost in a cutout still counts.
 
+A photo that comes in sideways or upside down is turned upright by a small local model
+([tinylens/image-orientation-small](https://huggingface.co/tinylens/image-orientation-small), Apache-2.0,
+22 MB, downloaded the first time). It acts only when it is fairly sure, so some are left for the turn button;
+it does not level a slight tilt. Each saved item also adds its originals, and how they ended up turned, to
+`orientation-set` in the app's data folder, to train on later. These copies stay when an item is deleted.
+
 **Add photos** on an item uses the same two steps. Photos being prepared are not kept when the app closes.
 
 **Settings** (the gear, top right) sets the incoming folder, an outgoing folder that gets each built item's photos in a
