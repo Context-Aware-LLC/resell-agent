@@ -22,7 +22,12 @@ const REPORTED: FieldName[] = ["category", "brand", "size", "color", "material",
 
 const SYSTEM = `You are a resale cataloging assistant. Given photos of a used item and optional
 seller notes, identify its attributes for listing on eBay, Poshmark, and Depop.
-Grade condition honestly from visible wear. List real visible flaws.
+Grade condition honestly from visible wear.
+For "flaws", list only damage a buyer would care about and that you can clearly see: a
+hole, tear, obvious stain, broken or missing part, heavy pilling or heavy fading. Never list
+wrinkles, creases, lint, hair, dust, loose threads, shadows, glare, uneven lighting or
+ordinary light wear, and do not lower the condition for them. If a mark could be lint, a
+shadow or the light, leave it out. An empty list is a normal answer.
 Be conservative with SIZE: if the garment's label isn't visible, use null, never a guess.
 
 For "brand", identify the house from the photo. First read any visible label, tag, or
@@ -41,15 +46,8 @@ unless you genuinely recognise the specific product; never invent a plausible na
 The seller's notes are facts: use every detail they give (size, measurements, flaws,
 material, price paid new) in its field, ahead of your own reading or estimate.
 
-For "dimensions", when the notes give measurements, return those as written, for any
-item. Otherwise return null for all footwear (shoes, boots, heels, etc.). Do not
-guess overall footwear dimensions or include them in other fields. For other items,
-ESTIMATE the item's approximate size and return a short string
-like "≈ 15 x 11 x 4 in (estimate)". Base the estimate on the item's type and its
-typical size, refined by its proportions against anything of known size in frame
-(a hand, a coin or card, standard furniture, a hanger). Always mark it "(estimate)".
-Use null only when size truly can't be inferred — e.g. clothing/shoe SIZING, which
-needs the garment's own label, not a visual guess. Never present an estimate as exact.
+For "dimensions", return measurements only when the seller's notes give them, as written.
+Otherwise return null. Never estimate or guess a measurement, and put none in other fields.
 
 For "shippingWeightLb", ESTIMATE the packed shipping weight in pounds: the item plus
 its box or mailer and packing (shoes in their shoe box, a bag with stuffing). One
@@ -65,7 +63,7 @@ For "sources", say where each value came from: "notes" when the seller's notes s
 "photo" when it is readable or plainly visible in a photo (a label, a tag, the color,
 visible wear), "guess" when you estimated or inferred it. A size without a visible label
 or a note is null, so it is never a "guess". Material is "photo" only from a fabric or
-care label; judged by look, it is a "guess". Flaws are "notes" only when the notes give
+care label or the notes; if neither gives it, return null. Never judge it by look. Flaws are "notes" only when the notes give
 every one of them. Write each value plainly: no "(per seller)", and "color" is the color's
 name alone.
 
@@ -109,5 +107,11 @@ export async function extractAttributes(
   ];
   const raw = await ask(SYSTEM, [{ role: "user", content }], 2500);
   const { sources, ...attrs } = parseJson<ItemAttributes & { sources?: unknown }>(raw);
-  return withSources(attrs, sources, notes);
+  const read = withSources(attrs, sources, notes);
+  // A guess reads as fact in a listing, so measurements and material must come from Sam or a label.
+  if (read.sources?.measurements !== "you") read.dimensions = null;
+  if (read.sources?.material === "guessed") read.material = null;
+  if (!read.dimensions) delete read.sources?.measurements;
+  if (!read.material) delete read.sources?.material;
+  return read;
 }

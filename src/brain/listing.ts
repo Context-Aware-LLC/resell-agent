@@ -23,7 +23,8 @@ const VOICE: Record<Platform, string> = {
 
 const SYSTEM = `You write second-hand resale listings. Given item attributes and a target price,
 write a listing for the requested platform. State condition and flaws honestly.
-Never invent details not present in the attributes. Reply with ONLY the JSON the user message asks for.`;
+Never invent details not present in the attributes. Say nothing about the seller, their home,
+smoking or pets, and never put the price in the description. Reply with ONLY the JSON the user message asks for.`;
 const REPLY = `Reply with ONLY JSON: { "title": string, "description": string }`;
 
 /** Cuts at the last sentence or paragraph end that fits; a hard cut only when there is none. */
@@ -72,7 +73,8 @@ or bullets of your own. Budgets are hard limits:
   and the overall condition.
 - "details": up to 4 short facts, each at most 70 characters (material, measurements, retail).
 - "flaws": one line per flaw in the attributes, each at most 90 characters. Never drop a flaw.
-- "closing": one sentence, at most 140 characters (who it suits, ask for more photos).
+- "closing": one sentence about the item itself, at most 140 characters, or "". Nothing about
+  the seller, their home, smoking or pets, and no requests to the buyer.
 Depop has no title field, so write no title.
 Reply with ONLY JSON: { "summary": string, "details": string[], "flaws": string[], "closing": string }`;
 
@@ -139,7 +141,9 @@ async function generateTemplated(attrs: ItemAttributes, price: PriceSuggestion, 
 }
 
 /** What the writer sees: the item's values, without the labels of where each came from. */
-const facts = (attrs: ItemAttributes): ItemAttributes => ({ ...attrs, dimensions: estimatedItemDimensions(attrs), sources: undefined });
+const facts = (attrs: ItemAttributes): ItemAttributes => ({ ...attrs, dimensions: estimatedItemDimensions(attrs), sources: undefined,
+  // The packed weight is an estimate for postage, not a fact about the item.
+  shippingWeightLb: attrs.sources?.weight === "you" ? attrs.shippingWeightLb : undefined });
 
 const systemFor = (attrs: ItemAttributes): string =>
   itemTypeOf(attrs) === "shoes"
