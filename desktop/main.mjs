@@ -157,7 +157,7 @@ async function boot() {
 
   const guiModuleUrl = pathToFileURL(join(here, "..", "dist", "gui.js")).href;
   const { startGui } = await import(guiModuleUrl);
-  gui = await startGui(0);
+  gui = await startGui(0, { trash: (path) => shell.trashItem(path) });
   // Without its port only the browser panel is missing, so the app still opens.
   await gui.openExtension().catch((error) => console.warn(`The browser panel cannot reach this app: ${error.message}`));
   // The page says so when it cannot receive.

@@ -34,7 +34,7 @@ import { CRUMBS_CSS, CRUMBS_HTML } from "./crumbs-client.js";
 import { buildGuiScript, type GuiBootState } from "./gui-client.js";
 import { ACTIVITY_POLL_MS, createItemActivityReader } from "./gui-activity.js";
 import { createInbox, phoneFolder, type Inbox } from "./inbox.js";
-import { loadFolderSettings, saveFolderSettings, type FolderSettings } from "./folders.js";
+import { loadFolderSettings, removeIfEmptied, saveFolderSettings, type FolderSettings } from "./folders.js";
 import { filePhotos, type Filed } from "./filing.js";
 import { GEAR_HTML, SETTINGS_CSS, SETTINGS_HTML, settingsClientScript } from "./settings-client.js";
 import { PHONE_PORT, startPhoneUpload, type PhoneUpload } from "./phone-upload.js";
@@ -74,6 +74,7 @@ interface DraftRecord {
   /** Where this item's finished photos and moved originals went. */
   outFolder?: string;
   originalsFolder?: string;
+  originals?: string[];
 }
 
 const drafts = new Map<string, DraftRecord>();
@@ -108,6 +109,8 @@ export const prepWorkers = {
 };
 /** Drafts Sam deleted this process: a save still in flight for one must not re-create its folder. */
 const deletedDrafts = new Set<string>();
+/** Sends a file or folder to the Recycle Bin. Only the desktop app has one to give. */
+let trashFile: ((path: string) => Promise<void>) | undefined;
 
 class BodyTooLargeError extends HttpError {
   constructor() {
@@ -287,6 +290,10 @@ function renderPage(boot: GuiBootState): string {
     .brand span { font-size: 0.6rem; letter-spacing: 0.34em; text-transform: uppercase; color: var(--gold-ink); margin-top: 5px; }
     main { padding: clamp(1rem, 3vw, 2rem) 0 clamp(3.5rem, 7vw, 7rem); }
     .grid { display: grid; gap: clamp(1rem, 2vw, 1.5rem); grid-template-columns: minmax(0, 1.15fr) minmax(17rem, 0.85fr); align-items: start; }
+    #delete-dialog { margin: auto; max-width: min(32rem, 92vw); }
+    #delete-dialog::backdrop { background: oklch(0.2 0.03 312 / 0.45); }
+    #delete-photos-row:not([hidden]) { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 1rem; }
+    #delete-photos { width: auto; }
     .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: clamp(1.05rem, 2vw, 1.55rem); box-shadow: 0 18px 40px -32px oklch(0.2 0.03 312 / 0.35); }
     .grid > .card:first-child { background: var(--aubergine); color: oklch(0.9 0.01 312); border-color: var(--aubergine); box-shadow: 0 30px 60px -36px oklch(0.1 0.04 312 / 0.65); }
     .grid > .card:first-child h1, .grid > .card:first-child h2, .grid > .card:first-child h3 { color: oklch(0.97 0.01 312); }
@@ -583,6 +590,7 @@ ${PREP_CSS}${TAGS_CSS}${ITEMS_CSS}${CRUMBS_CSS}${SETTINGS_CSS}
       <div class="drafts-head">
         <div><span class="eyebrow">Item</span><h2 id="item-title"></h2></div>
         <div class="copy-actions">
+          <button id="delete-item" class="secondary" type="button">Delete</button>
           <button id="open-panel" class="secondary" type="button">Side panel</button>
           <button id="go-posting" type="button">Post to marketplaces</button>
         </div>
@@ -618,6 +626,16 @@ ${PREP_CSS}${TAGS_CSS}${ITEMS_CSS}${CRUMBS_CSS}${SETTINGS_CSS}
         <div id="item-sale"></div>
       </section>
     </div>
+    <dialog id="delete-dialog" class="card">
+      <form method="dialog">
+        <p id="delete-text" style="white-space: pre-line"></p>
+        <label id="delete-photos-row"><input id="delete-photos" type="checkbox" /> <span></span></label>
+        <div class="copy-actions">
+          <button value="cancel" class="secondary">Cancel</button>
+          <button value="delete">Delete</button>
+        </div>
+      </form>
+    </dialog>
     <section class="wrap" data-view="sales" hidden aria-labelledby="sales-heading">
       <div class="drafts-head">
         <div><span class="eyebrow">What sold</span><h2 id="sales-heading">Sales</h2></div>
@@ -843,6 +861,7 @@ async function loadDraftRecords(): Promise<void> {
         ...(isCropRatio(metadata.cropRatio) ? { cropRatio: metadata.cropRatio } : {}),
         ...(typeof metadata.outFolder === "string" ? { outFolder: metadata.outFolder } : {}),
         ...(typeof metadata.originalsFolder === "string" ? { originalsFolder: metadata.originalsFolder } : {}),
+        ...(Array.isArray(metadata.originals) ? { originals: metadata.originals.filter((path) => typeof path === "string") } : {}),
         ...(Array.isArray(metadata.tags) ? { tags: metadata.tags.filter((tag) => typeof tag === "string").sort(compareTags) } : {}),
       };
       const present: UploadedPhoto[] = [];
@@ -1061,7 +1080,7 @@ async function markInboxUsed(ids: string[]): Promise<void> {
 async function fileItem(record: DraftRecord, first: number, picks: Parameters<typeof filePhotos>[0]["picks"]): Promise<string> {
   const { attributes } = record.draft;
   const now = new Date();
-  const item: Filed = { outFolder: record.outFolder, originalsFolder: record.originalsFolder };
+  const item: Filed = { outFolder: record.outFolder, originalsFolder: record.originalsFolder, originals: record.originals };
   const note = await filePhotos({
     settings: folders,
     item,
@@ -1079,7 +1098,7 @@ async function fileItem(record: DraftRecord, first: number, picks: Parameters<ty
     originals: async (ids) => (await inbox.find(ids)).map((photo) => photo.path),
     written: (paths) => inbox.markPaths(paths),
   });
-  if (item.outFolder !== record.outFolder || item.originalsFolder !== record.originalsFolder) {
+  if (item.outFolder !== record.outFolder || item.originalsFolder !== record.originalsFolder || item.originals !== record.originals) {
     Object.assign(record, item);
     await persistDraft(record);
   }
@@ -1511,8 +1530,39 @@ async function handleSales(req: IncomingMessage, res: ServerResponse, method: st
   return true;
 }
 
+/**
+ * The photos outside the app that belong only to this item: the ones it was made from, and the folders
+ * made for it in the outgoing and moved-originals places.
+ */
+async function outsidePhotos(record: DraftRecord): Promise<{ paths: string[]; count: number }> {
+  const others = new Set([...drafts.values()].filter((other) => other !== record).flatMap((other) => other.originals ?? []));
+  const folders = [record.outFolder, record.originalsFolder].filter((path): path is string => Boolean(path));
+  const paths: string[] = [];
+  let count = 0;
+  for (const folder of folders) {
+    const names = await readdir(folder).catch(() => null);
+    if (!names) continue;
+    paths.push(folder);
+    count += names.length;
+  }
+  for (const path of record.originals ?? []) {
+    if (others.has(path) || folders.some((folder) => resolve(path).startsWith(`${resolve(folder)}${sep}`))) continue;
+    if (!(await stat(path).catch(() => null))?.isFile()) continue;
+    paths.push(path);
+    count++;
+  }
+  return { paths, count };
+}
+
+/** How many photos "also delete the original photos" would take; 0 when this app has no Recycle Bin to use. */
+async function handleOutsidePhotos(draftId: string, res: ServerResponse): Promise<void> {
+  const record = await draftIdToRecord(draftId);
+  if (!record) throw new HttpError(404, "Draft not found.");
+  sendJson(res, 200, { count: trashFile ? (await outsidePhotos(record)).count : 0 });
+}
+
 /** Removes a draft's stored folder. The client confirms first; a live eBay listing is not ended by this. */
-async function handleDeleteDraft(draftId: string, res: ServerResponse): Promise<void> {
+async function handleDeleteDraft(draftId: string, res: ServerResponse, withPhotos: boolean): Promise<void> {
   if (!isSafeDraftId(draftId)) throw new HttpError(400, "Invalid draft id.");
   const record = drafts.get(draftId);
   if (!record) {
@@ -1523,9 +1573,18 @@ async function handleDeleteDraft(draftId: string, res: ServerResponse): Promise<
   const root = resolve(DATA_DIR);
   const dir = resolve(root, draftId);
   if (!dir.startsWith(`${root}${sep}`)) throw new HttpError(400, "Invalid draft id.");
+  if (withPhotos && !trashFile) throw new HttpError(400, "Photos can only be deleted from the desktop app.");
   deletedDrafts.add(draftId);
   drafts.delete(draftId);
   try {
+    if (withPhotos) {
+      // First, so a photo that will not go leaves the item there to try again.
+      const { paths } = await outsidePhotos(record);
+      for (const path of paths) await trashFile!(path);
+      for (const folder of new Set((record.originals ?? []).map((path) => resolve(path, "..")))) {
+        await removeIfEmptied(folder).catch(() => undefined);
+      }
+    }
     await rm(dir, { recursive: true, force: true });
   } catch (error) {
     deletedDrafts.delete(draftId);
@@ -1826,7 +1885,11 @@ async function handleExtension(req: IncomingMessage, res: ServerResponse, port: 
   else throw new HttpError(404, "Not found");
 }
 
-export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): Promise<GuiHandle> {
+export async function startGui(
+  port = Number(process.env.GUI_PORT ?? "3000"),
+  options: { trash?: (path: string) => Promise<void> } = {}
+): Promise<GuiHandle> {
+  trashFile = options.trash;
   const allowRemote = process.env.GUI_ALLOW_REMOTE?.trim() === "1";
   const configuredHost = process.env.GUI_HOST?.trim();
   if (configuredHost && /[\r\n]/.test(configuredHost)) throw new Error("GUI_HOST contains invalid control characters.");
@@ -1979,8 +2042,12 @@ export async function startGui(port = Number(process.env.GUI_PORT ?? "3000")): P
           await handleDraftEdit(req, draftId, res);
           return;
         }
+        if (parts.length === 4 && parts[3] === "originals" && method === "GET") {
+          await handleOutsidePhotos(draftId, res);
+          return;
+        }
         if (parts.length === 3 && method === "DELETE") {
-          await handleDeleteDraft(draftId, res);
+          await handleDeleteDraft(draftId, res, url.searchParams.get("photos") === "1");
           return;
         }
         if (parts.length === 4 && parts[3] === "tags" && method === "PUT") {

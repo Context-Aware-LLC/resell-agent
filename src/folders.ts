@@ -113,7 +113,7 @@ export async function copyListed(dir: string, photos: string[], first = 0): Prom
 }
 
 /** A phone item folder with no photos left in it is only its item.json. */
-async function removeIfEmptied(dir: string): Promise<void> {
+export async function removeIfEmptied(dir: string): Promise<void> {
   if (!isItemFolder(basename(dir))) return;
   const left = await readdir(dir);
   if (left.some((name) => name !== ITEM_FILE)) return;
@@ -121,14 +121,17 @@ async function removeIfEmptied(dir: string): Promise<void> {
   await rmdir(dir);
 }
 
-export async function moveOriginals(paths: string[], dir: string): Promise<void> {
+/** Returns where each one is now. */
+export async function moveOriginals(paths: string[], dir: string): Promise<string[]> {
   await mkdir(dir, { recursive: true });
+  const moved: string[] = [];
   for (const path of paths) {
     // Copied then removed, so it works onto another drive too.
-    await copyNew(path, dir, basename(path));
+    moved.push(await copyNew(path, dir, basename(path)));
     await rm(path);
   }
   for (const from of new Set(paths.map(dirname))) await removeIfEmptied(from);
+  return moved;
 }
 
 /** Puts the finished JPEG in an original's place. Returns the file's path afterwards. */

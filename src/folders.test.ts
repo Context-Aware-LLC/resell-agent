@@ -1,12 +1,12 @@
 import assert from "node:assert";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import {
   DEFAULT_FOLDERS, folderName, loadFolderSettings, makeItemFolder, moveOriginals, overwriteOriginal, saveFolderSettings,
 } from "./folders.js";
-import { filePhotos } from "./filing.js";
+import { filePhotos, type Filed } from "./filing.js";
 
 const root = mkdtempSync(join(tmpdir(), "resell-folders-"));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -67,6 +67,20 @@ test("overwriting replaces the file; another format becomes .jpg", async () => {
   assert.equal(existsSync(png), false);
   assert.deepEqual(JSON.parse(readFileSync(join(root, "over", item, "item.json"), "utf8")).photos, ["b 2.jpg"]);
   assert.equal(readdirSync(join(root, "over", item)).length, 3);
+});
+
+test("an item keeps where its original photos are, moved or not", async () => {
+  for (const originals of ["leave", "move"] as const) {
+    const photo = file(`kept-${originals}/a.jpg`, "raw");
+    const item: Filed = {};
+    const moveTo = join(dirname(photo), "done");
+    await filePhotos({
+      settings: { ...DEFAULT_FOLDERS, originals, moveTo }, item,
+      values: { date: "", brand: "", category: "", title: "", sku: "" }, listed: [], first: 0,
+      picks: [{ inboxId: "a", use: "original" }], originals: async () => [photo], written: async () => {},
+    });
+    assert.deepEqual(item.originals, [originals === "leave" ? photo : join(item.originalsFolder!, "a.jpg")]);
+  }
 });
 
 test("overwriting touches only the incoming photos that were cut out", async () => {

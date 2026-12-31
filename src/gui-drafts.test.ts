@@ -62,12 +62,35 @@ fixture(ids.fresh, iso(10), [listing("depop", "Fresh Depop title", 15), listing(
 ], []);
 fixture(ids.busy, iso(5), [listing("poshmark", "Busy title", 10)], [], []);
 
-const handle = await startGui(0);
+// An item made from two phone photos, one of which another item shares.
+const originals = mkdtempSync(join(tmpdir(), "resell-agent-originals-"));
+const [own, shared] = ["own.jpg", "shared.jpg"].map((name) => join(originals, name));
+for (const path of [own, shared]) writeFileSync(path, "raw");
+const made = "c0000000-0000-4000-8000-000000000005";
+const other = "c0000000-0000-4000-8000-000000000006";
+for (const [id, paths] of [[made, [own, shared]], [other, [shared]]] as const) {
+  fixture(id, iso(40), [listing("depop", "Has originals", 5)], [], []);
+  const file = join(dir, id, "draft.json");
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), originals: paths }));
+}
+
+const trashed: string[] = [];
+const handle = await startGui(0, { trash: async (path) => { trashed.push(path); await rm(path, { recursive: true }); } });
 try {
   const first = await fetch(handle.url);
   const cookie = (first.headers.get("set-cookie") ?? "").split(";")[0];
   const api = (path: string, init: RequestInit = {}) =>
     fetch(`${handle.url}${path}`, { ...init, headers: { "Content-Type": "application/json", Cookie: cookie, ...(init.headers ?? {}) } });
+
+  let gone = await api(`/api/draft/${made}/originals`);
+  assert.deepEqual(await gone.json(), { count: 1 }, "a photo another item was made from is not offered");
+  gone = await api(`/api/draft/${made}?photos=1`, { method: "DELETE" });
+  assert.equal(gone.status, 200);
+  assert.deepEqual(trashed, [own]);
+  assert.ok(existsSync(shared) && !existsSync(join(dir, made)));
+  gone = await api(`/api/draft/${other}`, { method: "DELETE" });
+  assert.equal(gone.status, 200);
+  assert.ok(existsSync(shared), "originals stay unless asked for");
 
   // 1. List: every stored draft, newest first, with thumbnail, title, price, created time and per-market state.
   let res = await api("/api/drafts");
