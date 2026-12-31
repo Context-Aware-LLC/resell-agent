@@ -2,6 +2,13 @@
 
 What changed for people using the app. Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.1.0] - 2026-12-30
+
+### Changed
+- Listings give measurements and material only when you noted them or a label shows them.
+- Only damage a buyer would care about is listed as a flaw.
+- Listings say nothing about you, your home or the price.
+
 ## [0.1.0] - 2026-12-29
 
 ### Added
