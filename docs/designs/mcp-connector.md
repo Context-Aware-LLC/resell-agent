@@ -71,3 +71,11 @@ Tests use the real connector over stdio against a temporary app, with eBay faked
 
 - An agent opening Vendoo, Poshmark or Depop.
 - Taking down listings on marketplaces without an API: the report lists them for Sam.
+
+## Changed 2026-12-31: the sale watcher ends eBay listings unattended (Sam)
+
+An item sold on Depop and again on Poshmark 20 minutes later, so Sam asked for auto-delisting. The sale watcher
+(`src/watch-sales.ts`, `docs/sale-watch.md`) is a separate program, so the app still never gets mailbox access. It is
+the one unattended caller allowed to end a live listing, through `end_ebay_sold_elsewhere`, and only for an item it
+matched with certainty, that is listed in one copy, and that sold on another marketplace. The MCP connector does not
+offer that tool. Sam chose not to build a Poshmark delister (account risk); Depop refuses the automated browser.

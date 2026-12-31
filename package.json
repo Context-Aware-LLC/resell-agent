@@ -25,7 +25,8 @@
     "index": "node dist/cli.js index",
     "post": "node dist/cli.js post",
     "auth-url": "node dist/cli.js auth-url",
-    "auth-exchange": "node dist/cli.js auth-exchange"
+    "auth-exchange": "node dist/cli.js auth-exchange",
+    "watch-sales": "node dist/watch-sales.js"
   },
   "engines": {
     "node": ">=22.0.0"
@@ -33,6 +34,8 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
     "fast-xml-parser": "^5.12.1",
+    "imapflow": "^2.16.0",
+    "nodemailer": "^11.4.1",
     "onnxruntime-node": "1.30.0",
     "playwright-core": "^1.62.1",
     "sharp": "^0.35.5",
@@ -54,6 +57,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/nodemailer": "^8.0.2",
     "electron": "^45.5.0",
     "electron-builder": "^26.18.0",
     "typescript": "^5.6.0"

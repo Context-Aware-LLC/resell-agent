@@ -597,6 +597,12 @@ logging goes to stderr. Call `node dist/cli.js <command> --json` directly (it lo
 - `post` takes a lock on the draft, so two agents can't publish it at once.
 - `outfit` writes one postable `outfit-N.json` draft per detected piece.
 
+### When something sells
+
+`npm run watch-sales` watches your selling Gmail and eBay orders. When an item sells, it ends the item's eBay
+listing and emails you every other marketplace it is still up on, within about a minute. Depop, Poshmark and
+Mercari listings stay yours to take down. Setup: [docs/sale-watch.md](docs/sale-watch.md).
+
 ## Design notes
 
 - Pricing uses sold comps when available. Sold data needs the Marketplace Insights API,
