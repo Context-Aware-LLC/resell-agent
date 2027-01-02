@@ -56,8 +56,10 @@ while a Vendoo tab stays open on a computer that's on.
    To start it each time you sign in to Windows, run this once in PowerShell from the resell-agent folder:
 
    ```
-   $a = New-ScheduledTaskAction -Execute "npm.cmd" -Argument "run watch-sales" -WorkingDirectory (Get-Location).Path
-   Register-ScheduledTask -TaskName "Resell Agent sale watcher" -Action $a -Trigger (New-ScheduledTaskTrigger -AtLogOn)
+   Register-ScheduledTask -TaskName "Resell Agent sale watcher" `
+     -Action (New-ScheduledTaskAction -Execute "npm.cmd" -Argument "run watch-sales" -WorkingDirectory (Get-Location).Path) `
+     -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME) `
+     -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)
    ```
 
 ## Settings
