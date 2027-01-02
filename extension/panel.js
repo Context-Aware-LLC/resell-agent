@@ -3,7 +3,7 @@
 import { onPage } from "./fill.js";
 import { SITES } from "./sites.js";
 
-const APP = "http://127.0.0.1:47615";
+const APP = "http://127.0.0.1:27615";
 const LOOK_MS = 3000;
 const ORDER = ["title", "description", "price", "brand", "category", "condition", "size", "color", "labels", "tags"];
 /** Both are the app's tags: Vendoo keeps private labels and public tags apart. */

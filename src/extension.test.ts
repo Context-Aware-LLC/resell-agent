@@ -69,8 +69,8 @@ async function inBrowser(executablePath: string): Promise<void> {
   const folder = join(root, "extension");
   cpSync("extension", folder, { recursive: true });
   const script = readFileSync(join(folder, "panel.js"), "utf8");
-  assert.match(script, /127\.0\.0\.1:47615/);
-  writeFileSync(join(folder, "panel.js"), script.replace("47615", String(port)));
+  assert.match(script, /127\.0\.0\.1:27615/);
+  writeFileSync(join(folder, "panel.js"), script.replace("27615", String(port)));
 
   const { chromium } = await loadPlaywright();
   const context = await chromium.launchPersistentContext(join(root, "profile"), {

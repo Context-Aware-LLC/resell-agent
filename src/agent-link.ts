@@ -6,7 +6,8 @@ import { dirname, join } from "node:path";
 import { appDataRoot } from "./browser-automation.js";
 
 /** The port the browser panel (extension/panel.js) and the connector look for the app on. */
-export const LOCAL_PORT = 47615;
+// Not 44620-48715: WSL in mirrored networking mode holds that range on Windows, and the listen fails.
+export const LOCAL_PORT = 27615;
 
 export const agentKeyPath = (): string => process.env.RESELL_AGENT_KEY_FILE?.trim() || join(appDataRoot(), "agent-key");
 export const phoneKeyPath = (): string => process.env.RESELL_PHONE_KEY_FILE?.trim() || join(appDataRoot(), "phone-key");

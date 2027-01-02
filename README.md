@@ -380,7 +380,7 @@ A dropdown is set only when an option matches exactly. If a field is not found, 
 the field I clicked**. The panel never presses Save.
 
 To install: open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick the `extension`
-folder. The app must be running; the panel reaches it on `127.0.0.1:47615`. Another crosslister is an entry in
+folder. The app must be running; the panel reaches it on `127.0.0.1:27615`. Another crosslister is an entry in
 `extension/sites.js` and its address in `extension/manifest.json`.
 
 #### Sales
@@ -393,7 +393,7 @@ deleting an item keeps its sale.
 #### Agents
 
 `dist/mcp.js` is an MCP connector: an agent can find and read items, read eBay orders, and record, correct and total sales. It talks to
-the app on `127.0.0.1:47615`, and opens the app if it is closed. It can't post, change or end a listing. A key in
+the app on `127.0.0.1:27615`, and opens the app if it is closed. It can't post, change or end a listing. A key in
 `%LOCALAPPDATA%\resell-agent\agent-key` keeps websites out. To add it:
 
 ```
