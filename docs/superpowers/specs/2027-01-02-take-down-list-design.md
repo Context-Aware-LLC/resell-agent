@@ -1,6 +1,6 @@
 # Take-down list and a watcher that stays up
 
-2027-01-02. Draft, waiting for Sam's approval.
+2027-01-02. Approved by Sam.
 
 ## Why
 
