@@ -6,7 +6,16 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { startPhoneUpload } from "./phone-upload.js";
+import { configuredPhonePort, startPhoneUpload } from "./phone-upload.js";
+
+test("the local phone receiver port can be overridden without changing the default", () => {
+  assert.equal(configuredPhonePort(""), 47616);
+  assert.equal(configuredPhonePort("48800"), 48800);
+  assert.equal(configuredPhonePort(" 48800 "), 48800);
+  for (const invalid of ["0", "-1", "65536", "abc", "1.5", "4e4"]) {
+    assert.throws(() => configuredPhonePort(invalid), /RESELL_PHONE_PORT/);
+  }
+});
 
 const KEY = "k".repeat(43);
 const ITEM = "2026-12-28_12-34-56_001";

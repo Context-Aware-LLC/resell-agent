@@ -9,6 +9,17 @@ import { HttpError } from "./photo-store.js";
 
 /** The port `tailscale serve` sends the phone's requests to. */
 export const PHONE_PORT = 47616;
+
+/** Local receiver override; the phone still connects through Tailscale HTTPS 8447. */
+export function configuredPhonePort(value = process.env.RESELL_PHONE_PORT): number {
+  const text = value?.trim();
+  if (!text) return PHONE_PORT;
+  const port = Number(text);
+  if (!/^\d+$/.test(text) || !Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error("RESELL_PHONE_PORT must be an integer from 1 to 65535.");
+  }
+  return port;
+}
 export const ITEM_FILE = "item.json";
 const INCOMING = ".incoming";
 const MAX_PHOTO_BYTES = 40 * 1024 * 1024;

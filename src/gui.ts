@@ -38,7 +38,7 @@ import { createInbox, phoneFolder, type Inbox } from "./inbox.js";
 import { loadFolderSettings, removeIfEmptied, saveFolderSettings, type FolderSettings } from "./folders.js";
 import { filePhotos, type Filed } from "./filing.js";
 import { GEAR_HTML, SETTINGS_CSS, SETTINGS_HTML, settingsClientScript } from "./settings-client.js";
-import { PHONE_PORT, startPhoneUpload, type PhoneUpload } from "./phone-upload.js";
+import { configuredPhonePort, startPhoneUpload, type PhoneUpload } from "./phone-upload.js";
 import { ITEMS_CSS, VIEW_SWITCH } from "./items-client.js";
 import { draftListRow, draftListRows, isGuiDraftId, unmappedByMarket } from "./gui-drafts.js";
 import { applyItemEdits, generalListing, itemFields, soldSearches } from "./item-fields.js";
@@ -2166,9 +2166,9 @@ export async function startGui(
   };
   let phoneUpload: PhoneUpload | undefined;
   phoneError = undefined;
-  const openPhone = async (wanted = PHONE_PORT): Promise<number> => {
+  const openPhone = async (wanted?: number): Promise<number> => {
     try {
-      const upload = await startPhoneUpload({ folder: incomingFolder(), key: await ensureAgentKey(phoneKeyPath()), port: wanted });
+      const upload = await startPhoneUpload({ folder: incomingFolder(), key: await ensureAgentKey(phoneKeyPath()), port: wanted ?? configuredPhonePort() });
       phoneUpload = upload;
       return upload.port;
     } catch (error) {

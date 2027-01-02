@@ -43,7 +43,7 @@ The date is added to Sam's format because times repeat.
 ## PC side (this repo)
 
 - A separate small listener that only accepts photo uploads. It never exposes the rest of the app.
-- Reached through Tailscale on its own port (8447, to 47616 on this PC), tailnet only. Requests that came through Funnel are refused. **Trap:** this PC already has a public Funnel on the default
+- Reached through Tailscale on its own port (8447, to local port 47616 by default; RESELL_PHONE_PORT can override the local port), tailnet only. Requests that came through Funnel are refused. **Trap:** this PC already has a public Funnel on the default
   port; the listener must never be put behind it.
 - The phone is paired once with a key. Uploads are limited in size and type, names are made safe, and a file appears in
   the folder only once complete.

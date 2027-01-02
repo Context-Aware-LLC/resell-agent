@@ -282,6 +282,8 @@ and nothing else. Set it up once, with Tailscale on both devices:
 
 1. `tailscale serve --bg --https=8447 http://127.0.0.1:47616`. Never use `tailscale funnel` for it: that is public. The listener
    also turns away anything that came through Funnel.
+   If the default local port is unavailable, set `RESELL_PHONE_PORT=48800` (or another free port) in the desktop's
+   `.env`, restart Resell Agent, and change the Serve target to that port while keeping HTTPS 8447 unchanged.
 2. Open this app once, which makes the key (`%LOCALAPPDATA%\resell-agent\phone-key`).
 3. Plug the phone in and run `scripts\pair.ps1` from the Listing Capture repo, then tap **Pair** on the phone. Deleting the key file
    and restarting this app unpairs every phone.
