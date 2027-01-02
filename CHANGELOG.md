@@ -2,12 +2,17 @@
 
 What changed for people using the app. Format based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [0.1.0] - 2027-01-01
 
 ### Added
 - A sale watcher (`npm run watch-sales`): when an item sells on Depop, Poshmark, Mercari or eBay, it ends the item's
   eBay listing and emails you where else it is still up, within about a minute. Setup is in `docs/sale-watch.md`.
 - Items show an eBay listing the watcher ended as Ended.
+- The Items table can be sorted by marketplace.
+
+### Fixed
+- On PCs running WSL in mirrored networking mode, the sale watcher, agent connector and browser panel can reach the
+  app again. Reload the browser extension after updating.
 
 ## [0.1.0] - 2026-12-30
 
